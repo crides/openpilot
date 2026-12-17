@@ -966,7 +966,9 @@ struct LongitudinalPlanZP @0xc3b0556e1118c2db {
       lowSpeed @17;     # retired 2026-10, older logs only
     }
   }
-struct LateralCurvatureParameters @0x2163d132ddef70e8 {
+}
+
+struct LateralCurvatureParameters @0xac21302ad7fd77fd {
   liveValid @0 :Bool;
   version @1 :Int32;
   useParams @2 :Bool;
