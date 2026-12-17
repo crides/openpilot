@@ -21,7 +21,6 @@ if COMMA_HARDWARE and not CHESTNUT_PRESENT:
   os.environ.setdefault('DEV', 'QCOM')
 from tinygrad.device import Device
 import numpy as np
-import threading
 import time
 from setproctitle import setproctitle
 
@@ -49,6 +48,7 @@ from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
 from openpilot.sunnypilot.modeld_v2.model_settings import ModelSettings
 from openpilot.sunnypilot.modeld_v2.light_frame import get_light_warp_matrix
+from openpilot.sunnypilot.livedelay.helpers import LateralDelayCache
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.modeld_v2.helpers import load_model
 from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp
@@ -229,6 +229,8 @@ class ModelState(ModelStateBase):
       if 'planplus' in outputs and 'plan' in outputs:
         outputs['plan'] = outputs['plan'] + outputs['planplus']
 
+    self.adapter.commit_state()
+
     if 'desired_curvature' in outputs and 'prev_desired_curv' in self.numpy_inputs:
       buf = self.numpy_inputs['prev_desired_curv']
       buf[0, :-1] = buf[0, 1:]
@@ -347,6 +349,8 @@ def main(demo=False):
   model = jetlink_adapter.attach(model, small_model, vipc_client_main.width, vipc_client_main.height)
   params.put_bool("ChestnutLoading", False)
   assert model is not None
+  # ic2's lateral-delay cache for the model's lat_delay feed
+  lateral_delay_cache = LateralDelayCache(CP.steerActuatorDelay)
   cloudlog.warning(f"models loaded in {time.monotonic() - st:.1f}s, modeld starting")
 
   config_realtime_process(7, 54)
@@ -385,6 +389,7 @@ def main(demo=False):
   else:
     CP = messaging.log_from_bytes(params.get("CarParams", block=True), car.CarParams)
   cloudlog.info("modeld got CarParams: %s", CP.brand)
+  lateral_delay_cache = LateralDelayCache(CP.steerActuatorDelay)
 
   # TODO Move smooth seconds to action function
   prev_action = log.ModelDataV2.Action()
@@ -436,6 +441,8 @@ def main(demo=False):
     v_ego = max(sm["carState"].vEgo, 0.)
     if settings.refresh(sm, params, model):
       model.PLANPLUS_CONTROL = params.get("PlanplusControl", return_default=True)
+    if sm.frame % 60 == 0:
+      model.lat_delay = lateral_delay_cache.get(sm["lateralDelay"].lateralDelay)
     big_lat_smooth = settings.big_lat_smooth(model)
     lat_delay = model.lat_delay + model.LAT_SMOOTH_SECONDS
     long_delay = CP.longitudinalActuatorDelay + model.LONG_SMOOTH_SECONDS

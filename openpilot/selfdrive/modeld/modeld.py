@@ -20,7 +20,6 @@ if TYPE_CHECKING:
   from tinygrad.runtime.ops_amd import AMDDevice
 import math
 import pickle
-import threading
 import time
 import numpy as np
 import openpilot.cereal.messaging as messaging
@@ -45,6 +44,7 @@ from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_drivi
 from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
 from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, chestnut_compiled, modeld_pkl_path, load_oob, wait_for_chestnut
 from openpilot.sunnypilot import jetlink_adapter
+from openpilot.sunnypilot.livedelay.helpers import LateralDelayCache
 from openpilot.sunnypilot.modeld_v2.model_settings import ModelSettings, with_blendful
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
@@ -351,6 +351,7 @@ def main(demo=False):
   else:
     CP = messaging.log_from_bytes(params.get("CarParams", block=True), car.CarParams)
   cloudlog.info("modeld got CarParams: %s", CP.brand)
+  lateral_delay_cache = LateralDelayCache(CP.steerActuatorDelay)
 
   # TODO this needs more thought, use .2s extra for now to estimate other delays
   # TODO Move smooth seconds to action function
@@ -402,6 +403,7 @@ def main(demo=False):
     v_ego = max(sm["carState"].vEgo, 0.)
     settings.refresh(sm, params, model)
     big_lat_smooth = settings.big_lat_smooth(model)
+    model.lat_delay = lateral_delay_cache.get(sm["lateralDelay"].lateralDelay)
     lat_delay = model.lat_delay + LAT_SMOOTH_SECONDS
     if sm.updated["extrinsicsCalibration"] and sm.seen['narrowRoadCameraState'] and sm.seen['deviceState']:
       device_from_calib_euler = np.array(sm["extrinsicsCalibration"].rpyCalib, dtype=np.float32)

@@ -359,6 +359,7 @@ def get_car_params_callback(rc, pm, msgs, fingerprint):
     CarInterface = interfaces[fingerprint]
     CP = CarInterface.get_non_essential_params(fingerprint)
     CP_SP = CarInterface.get_non_essential_params_sp(CP, fingerprint)
+    CP_IC = CarInterface.get_non_essential_params_ic(CP, fingerprint)
   else:
     can_msgs = ([CanData(can.address, can.dat, can.src) for can in m.can] for m in msgs if m.which() == "can")
     cached_params_raw = params.get("CarParamsCache")
@@ -375,10 +376,11 @@ def get_car_params_callback(rc, pm, msgs, fingerprint):
         cached_params = _cached_params
 
     _CI = get_car(can_recv, lambda _msgs: None, lambda obd: None, params.get_bool("AlphaLongitudinalEnabled"), False, cached_params=cached_params)
-    CP, CP_SP = _CI.CP, _CI.CP_SP
+    CP, CP_SP, CP_IC = _CI.CP, _CI.CP_SP, _CI.CP_IC
 
   params.put("CarParams", CP.to_bytes(), block=True)
   params.put("CarParamsSP", convert_to_capnp(CP_SP).to_bytes(), block=True)
+  params.put("CarParamsIC", convert_to_capnp(CP_IC).to_bytes(), block=True)
 
 
 def card_rcv_callback(msg, cfg, frame):
@@ -442,10 +444,11 @@ CONFIGS = [
       "carState", "deviceState", "pandaStates", "peripheralState", "extrinsicsCalibration", "driverMonitoringState",
       "longitudinalPlan", "deviceMotion", "lateralDelay", "vehicleParameters", "radarState", "modelV2",
       "cabinCameraState", "narrowRoadCameraState", "wideRoadCameraState", "managerState", "lateralTorqueParameters",
+      "lateralCurvatureParameters",
       "accelerometer", "gyroscope", "carOutput", "gpsLocationExternal", "gpsLocation", "controlsState",
-      "carControl", "driverAssistance", "alertDebug", "carStateSP",
+      "carControl", "carStateIC", "driverAssistance", "alertDebug", "carStateSP",
     ],
-    subs=["selfdriveState", "onroadEvents"],
+    subs=["selfdriveState", "onroadEvents", "onroadEventsIC"],
     ignore=["logMonoTime"],
     config_callback=selfdrived_config_callback,
     init_callback=get_car_params_callback,
@@ -455,10 +458,10 @@ CONFIGS = [
   ),
   ProcessConfig(
     proc_name="controlsd",
-    pubs=["vehicleParameters", "lateralTorqueParameters", "modelV2", "selfdriveState",
-          "extrinsicsCalibration", "deviceMotion", "longitudinalPlan", "carState", "carOutput",
-          "driverMonitoringState", "onroadEvents", "driverAssistance", "carStateSP"],
-    subs=["carControl", "controlsState"],
+    pubs=["vehicleParameters", "lateralTorqueParameters", "lateralCurvatureParameters", "modelV2", "selfdriveState",
+          "extrinsicsCalibration", "deviceMotion", "longitudinalPlan", "longitudinalPlanIC", "carState", "carOutput",
+          "driverMonitoringState", "onroadEvents", "driverAssistance", "carStateSP", "carStateIC"],
+    subs=["carControl", "carControlIC", "controlsState", "controlsStateIC"],
     ignore=["logMonoTime", ],
     init_callback=get_car_params_callback,
     should_recv_callback=MessageBasedRcvCallback("selfdriveState"),
@@ -466,8 +469,8 @@ CONFIGS = [
   ),
   ProcessConfig(
     proc_name="card",
-    pubs=["pandaStates", "carControl", "onroadEvents", "can"],
-    subs=["sendcan", "carState", "carParams", "carOutput", "radarTracks"],
+    pubs=["pandaStates", "carControl", "carControlIC", "onroadEvents", "can"],
+    subs=["sendcan", "carState", "carStateIC", "carParams", "carParamsIC", "carOutput", "radarTracks"],
     ignore=["logMonoTime", "carState.cumLagMs"],
     init_callback=card_fingerprint_callback,
     should_recv_callback=card_rcv_callback,
@@ -488,7 +491,7 @@ CONFIGS = [
     proc_name="plannerd",
     pubs=["modelV2", "carControl", "carState", "controlsState", "radarState", "selfdriveState", "vehicleParameters",
           "carStateSP", "selfdriveStateSP", "liveMapDataSP"],
-    subs=["longitudinalPlan", "driverAssistance"],
+    subs=["longitudinalPlan", "longitudinalPlanIC", "driverAssistance"],
     ignore=["logMonoTime", "longitudinalPlan.processingDelay", "longitudinalPlan.solverExecutionTime"],
     init_callback=get_car_params_callback,
     should_recv_callback=MessageBasedRcvCallback("modelV2"),
@@ -556,6 +559,15 @@ CONFIGS = [
     tolerance=NUMPY_TOLERANCE,
   ),
   ProcessConfig(
+    proc_name="curvatured",
+    pubs=["deviceMotion", "extrinsicsCalibration", "lateralDelay", "carState", "carStateIC", "carControl", "controlsStateIC"],
+    subs=["lateralCurvatureParameters"],
+    ignore=["logMonoTime"],
+    init_callback=get_car_params_callback,
+    should_recv_callback=MessageBasedRcvCallback("deviceMotion", True),
+    tolerance=NUMPY_TOLERANCE,
+  ),
+  ProcessConfig(
     proc_name="modeld",
     pubs=["deviceState", "narrowRoadCameraState", "wideRoadCameraState", "extrinsicsCalibration", "lateralDelay",
           "driverMonitoringState", "carState", "carControl", "controlsState"],
@@ -594,14 +606,16 @@ def get_process_config(name: str) -> ProcessConfig:
 def get_custom_params_from_lr(lr: LogIterable, initial_state: str = "first") -> dict[str, Any]:
   """
   Use this to get custom params dict based on provided logs.
-  Useful when replaying following processes: calibrationd, paramsd, torqued
-  The params may be based on first or last message of given type (carParams, extrinsicsCalibration, vehicleParameters, lateralTorqueParameters) in the logs.
+  Useful when replaying following processes: calibrationd, paramsd, torqued, curvatured
+  The params may be based on first or last message of given type
+  (carParams, extrinsicsCalibration, vehicleParameters, lateralTorqueParameters, lateralCurvatureParameters) in the logs.
   """
 
   car_params = [m for m in lr if m.which() == "carParams"]
   extrinsics_calibration = [m for m in lr if m.which() == "extrinsicsCalibration"]
   vehicle_parameters = [m for m in lr if m.which() == "vehicleParameters"]
   torque_parameters = [m for m in lr if m.which() == "lateralTorqueParameters"]
+  curvature_parameters = [m for m in lr if m.which() == "lateralCurvatureParameters"]
 
   assert initial_state in ["first", "last"]
   msg_index = 0 if initial_state == "first" else -1
@@ -619,6 +633,8 @@ def get_custom_params_from_lr(lr: LogIterable, initial_state: str = "first") -> 
     custom_params["LiveParametersV2"] = vehicle_parameters[msg_index].as_builder().to_bytes()
   if len(torque_parameters) > 0:
     custom_params["LiveTorqueParameters"] = torque_parameters[msg_index].as_builder().to_bytes()
+  if len(curvature_parameters) > 0:
+    custom_params["LiveCurvatureParameters"] = curvature_parameters[msg_index].as_builder().to_bytes()
 
   return custom_params
 

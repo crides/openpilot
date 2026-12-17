@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.selfdrive.ui.mici.layouts.settings.device.device_layout import EngagedConfirmationButton
+from openpilot.selfdrive.ui.mici.layouts.settings.update_progress import format_update_progress
 from openpilot.selfdrive.ui.mici.widgets.info import InfoLayoutMici
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog
@@ -15,6 +16,22 @@ from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets.scroller import NavScroller
 
 UPDATER_TIMEOUT = 10.0  # seconds to wait for updater to respond
+UPDATE_PROGRESS_POLL_INTERVAL = 0.25
+
+
+class UpdateProgressText:
+  def __init__(self):
+    self._state = ""
+    self._label = ""
+    self._next_read = 0.0
+
+  def get(self, updater_state: str) -> str:
+    now = rl.get_time()
+    if updater_state != self._state or now >= self._next_read:
+      self._state = updater_state
+      self._next_read = now + UPDATE_PROGRESS_POLL_INTERVAL
+      self._label = format_update_progress(updater_state, ui_state.params.get("UpdaterProgress") or "")
+    return self._label
 
 
 def _split_description(desc: str) -> tuple[str, str, str, str] | None:
@@ -62,6 +79,8 @@ class CheckUpdateButton(BigButton):
     self._waiting_for_updater_t: float | None = None
     self._hide_value_t: float | None = None
     self._state: UpdaterState = UpdaterState.IDLE
+    self._progress = UpdateProgressText()
+    self._last_updater_state = ""
 
     ui_state.add_offroad_transition_callback(self.offroad_transition)
 
@@ -86,6 +105,7 @@ class CheckUpdateButton(BigButton):
     self.set_enabled(False)
     self._state = UpdaterState.WAITING_FOR_UPDATER
     self._hide_value_t = None
+    self._last_updater_state = ""
     self.set_value("")
     self.set_icon(self._txt_update_icon)
 
@@ -133,8 +153,10 @@ class CheckUpdateButton(BigButton):
         self._state = UpdaterState.IDLE
         self._hide_value_t = rl.get_time()
       else:
-        if self.get_value() != updater_state:
-          self.set_value(updater_state)
+        self._last_updater_state = updater_state
+        value = self._progress.get(updater_state)
+        if self.get_value() != value:
+          self.set_value(value)
 
     elif self._state == UpdaterState.IDLE:
       self.set_rotate_icon(False)
@@ -150,7 +172,8 @@ class CheckUpdateButton(BigButton):
 
       elif self._hide_value_t is not None:
         self.set_enabled(True)
-        if self.get_value() == "checking...":
+        if self._last_updater_state == "checking...":
+          self._last_updater_state = ""
           self.set_value("up to date")
           self.set_icon(self._txt_up_to_date_icon)
 
@@ -244,6 +267,90 @@ class TargetBranchButton(BigButton):
     self._check_update_btn.check_for_update()
 
 
+class ForceDownloadButton(BigButton):
+  def __init__(self):
+    self._txt_update_icon = gui_app.texture("icons_mici/settings/device/update.png", 64, 75)
+    super().__init__("force download", "", self._txt_update_icon)
+
+    self._waiting_for_updater_t: float | None = None
+    self._hide_value_t: float | None = None
+    self._state: UpdaterState = UpdaterState.IDLE
+    self._progress = UpdateProgressText()
+
+    ui_state.add_offroad_transition_callback(self.offroad_transition)
+
+  def offroad_transition(self):
+    if ui_state.is_offroad():
+      self.set_enabled(True)
+
+  def _handle_mouse_release(self, mouse_pos: MousePos):
+    super()._handle_mouse_release(mouse_pos)
+
+    if not system_time_valid():
+      dlg = BigDialog("", tr("Please connect to Wi-Fi to update."))
+      gui_app.push_widget(dlg)
+      return
+
+    self.set_enabled(False)
+    self._state = UpdaterState.WAITING_FOR_UPDATER
+    self.set_icon(self._txt_update_icon)
+
+    def run():
+      subprocess.run("pkill -SIGUSR2 -f openpilot.system.updated.updated", shell=True)
+
+    threading.Thread(target=run, daemon=True).start()
+
+  def _update_state(self):
+    super()._update_state()
+
+    if ui_state.started:
+      self.set_enabled(False)
+      return
+
+    # Hide force download when an update is already downloaded and ready to install
+    self.set_visible(not ui_state.params.get_bool("UpdateAvailable"))
+
+    updater_state = ui_state.params.get("UpdaterState") or ""
+
+    if self._state == UpdaterState.WAITING_FOR_UPDATER:
+      self.set_rotate_icon(True)
+      if updater_state != "idle":
+        self._state = UpdaterState.UPDATER_RESPONDING
+
+      if self._waiting_for_updater_t is None:
+        self._waiting_for_updater_t = rl.get_time()
+
+      if self._waiting_for_updater_t is not None and rl.get_time() - self._waiting_for_updater_t > UPDATER_TIMEOUT:
+        self.set_rotate_icon(False)
+        self.set_value("updater failed\nto respond")
+        self._state = UpdaterState.IDLE
+        self._hide_value_t = rl.get_time()
+
+    elif self._state == UpdaterState.UPDATER_RESPONDING:
+      if updater_state == "idle":
+        self.set_rotate_icon(False)
+        self._state = UpdaterState.IDLE
+        self._hide_value_t = rl.get_time()
+      else:
+        value = self._progress.get(updater_state)
+        if self.get_value() != value:
+          self.set_value(value)
+
+    elif self._state == UpdaterState.IDLE:
+      self.set_rotate_icon(False)
+      self.set_enabled(True)
+
+      if self._hide_value_t is not None:
+        if rl.get_time() - self._hide_value_t > 3.0:
+          self._hide_value_t = None
+          self.set_value("")
+      elif self.get_value() != "":
+        self.set_value("")
+
+    if self._state != UpdaterState.WAITING_FOR_UPDATER:
+      self._waiting_for_updater_t = None
+
+
 class SoftwareLayoutMici(NavScroller):
   def __init__(self):
     super().__init__()
@@ -263,5 +370,6 @@ class SoftwareLayoutMici(NavScroller):
       check_update_btn,
       InstallUpdateButton(),
       TargetBranchButton(check_update_btn),
+      ForceDownloadButton(),
       uninstall_openpilot_btn,
     ])

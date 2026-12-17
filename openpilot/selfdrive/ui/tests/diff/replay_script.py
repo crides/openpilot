@@ -390,6 +390,14 @@ def build_mici_script(pm: PubMaster, main_layout, script: Script) -> None:
 def build_tizi_script(pm: PubMaster, main_layout, script: Script) -> None:
   """Build the replay script for the tizi layout."""
 
+  def select_settings_panel(panel_name: str) -> None:
+    """Select a settings panel without relying on stock or sunnypilot sidebar coordinates."""
+    from openpilot.selfdrive.ui.layouts.main import MainState
+
+    settings_layout = main_layout._layouts[MainState.SETTINGS]
+    panel_type = next(panel_type for panel_type in settings_layout._panels if panel_type.name == panel_name)
+    settings_layout.set_current_panel(panel_type)
+
   def make_home_refresh_setup(fn: Callable) -> Callable:
     """Return setup function that calls the given function to modify state and forces an immediate refresh on the home layout."""
     from openpilot.selfdrive.ui.layouts.main import MainState
@@ -461,7 +469,7 @@ def build_tizi_script(pm: PubMaster, main_layout, script: Script) -> None:
   script.click(2000, 970)  # OK
 
   # === Settings - Network ===
-  script.click(278, 450)
+  script.setup(lambda: select_settings_panel("NETWORK"))
   # TODO: mock networks
   script.click(1880, 100)  # advanced network settings
 
@@ -477,11 +485,13 @@ def build_tizi_script(pm: PubMaster, main_layout, script: Script) -> None:
   script.click(630, 80)  # back from advanced network
 
   # === Settings - Toggles ===
-  script.click(278, 600)
+  script.setup(lambda: select_settings_panel("TOGGLES"))
+  script.click(278, 600)  # toggles in the updated settings sidebar
+  script.click(1200, 280)  # expand experimental mode description
 
   # === Settings - Software ===
   script.setup(lambda: setup_update_available(False), wait_after=0)  # start with no update available
-  script.click(278, 720)  # software
+  script.setup(lambda: select_settings_panel("SOFTWARE"))
   script.setup(lambda: set_updater_state("checking..."))  # updater mid-check
   script.setup(lambda: set_updater_state("downloading..."))  # updater mid-download
   script.setup(lambda: set_updater_state("idle"), wait_after=0)
@@ -497,11 +507,11 @@ def build_tizi_script(pm: PubMaster, main_layout, script: Script) -> None:
   script.click(650, 750)  # cancel uninstall
 
   # === Settings - Firehose ===
-  script.click(278, 845)
+  script.setup(lambda: select_settings_panel("FIREHOSE"))
 
   # === Settings - Developer (set CarParamsPersistent first) ===
   script.setup(setup_developer_params, wait_after=0)
-  script.click(278, 950)
+  script.setup(lambda: select_settings_panel("DEVELOPER"))
   script.click(1930, 470)  # SSH keys (keyboard)
   script.click(1930, 115)  # click cancel on keyboard
   script.click(2000, 960)  # toggle alpha long

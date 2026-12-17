@@ -6,7 +6,9 @@ from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.mici.onroad import DIMMED_ICON_ALPHA, glow_highlight_texture
 from openpilot.selfdrive.ui.mici.onroad.confidence_ball import SHADOW_ALPHA, SHADOW_OFFSET, SHADOW_SIGMA
 from openpilot.selfdrive.ui.mici.onroad.status import StatusFade, lerp_color
-from openpilot.selfdrive.ui.sunnypilot.onroad.blendful_zp import TorqueBarZP
+from openpilot.selfdrive.ui.mici.onroad.dynamic_steering_learner_graph import DynamicSteeringLearnerGraphMici
+from openpilot.selfdrive.ui.mici.onroad.long_accel_bar import LongitudinalAccelBar
+from openpilot.selfdrive.ui.sunnypilot.onroad.blendful_zp import TorqueBarZP  # TorqueBar subclass
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus, ChestnutState
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
@@ -107,6 +109,8 @@ class HudRenderer(Widget):
     self._font_display: rl.Font = gui_app.font(FontWeight.DISPLAY)
 
     self._torque_bar = TorqueBarZP()
+    self._long_accel_bar = LongitudinalAccelBar()
+    self._dynamic_steering_learner_graph = DynamicSteeringLearnerGraphMici()
 
     self._txt_wheel: rl.Texture = gui_app.texture('icons_mici/wheel.png', WHEEL_SIZE, WHEEL_SIZE)
     self._txt_wheel_highlight = glow_highlight_texture('icons_mici/wheel.png', WHEEL_SIZE)
@@ -177,6 +181,10 @@ class HudRenderer(Widget):
   def _render(self, rect: rl.Rectangle) -> None:
     """Render HUD elements to the screen."""
 
+    if ui_state.enable_accel_bar:
+      self._long_accel_bar.render(rect)
+
+    self._dynamic_steering_learner_graph.render(rect)
     self._torque_bar.render(rect)
 
     if self.is_cruise_set:

@@ -2669,13 +2669,13 @@ struct Event {
     gpsLocationSP @136 :Custom.GpsLocationSP;
     customReserved11 @137 :Custom.CustomReserved11;
     customReserved12 @138 :Custom.CustomReserved12;
-    customReserved13 @139 :Custom.CustomReserved13;
-    customReserved14 @140 :Custom.CustomReserved14;
-    customReserved15 @141 :Custom.CustomReserved15;
-    customReserved16 @142 :Custom.CustomReserved16;
-    customReserved17 @143 :Custom.CustomReserved17;
-    customReserved18 @144 :Custom.CustomReserved18;
-    customReserved19 @145 :Custom.CustomReserved19;
+    onroadEventsIC @139 :Custom.OnroadEventIC;
+    controlsStateIC @140 :Custom.ControlsStateIC;
+    longitudinalPlanIC @141 :Custom.LongitudinalPlanIC;
+    carStateIC @142 :Custom.CarStateIC;
+    carControlIC @143 :Custom.CarControlIC;
+    carParamsIC @144 :Custom.CarParamsIC;
+    lateralCurvatureParameters @145 :Custom.LateralCurvatureParameters;
 
     # *********** legacy + deprecated ***********
     model @9 :Deprecated.ModelData; # TODO: rename modelV2 and mark this as deprecated

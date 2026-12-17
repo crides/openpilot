@@ -97,6 +97,15 @@ _services: dict[str, tuple] = {
   "modelDataV2SP": (True, 20., 10, QueueSize.BIG),
   "gpsLocationSP": (True, 20., 20),
 
+  # infiniteCable
+  "onroadEventsIC": (True, 1., 1),
+  "lateralCurvatureParameters": (True, 4., 1),
+  "carStateIC": (True, 100., 10),
+  "carControlIC": (True, 100., 10),
+  "carParamsIC": (True, 0.02, 1),
+  "controlsStateIC": (True, 100., 10),
+  "longitudinalPlanIC": (True, 20., 10),
+
   # debug
   "uiDebug": (True, 0., 1),
   "testJoystick": (True, 0.),

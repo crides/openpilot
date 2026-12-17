@@ -4,9 +4,12 @@ import numpy as np
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.common.parameterized import parameterized_class
 from openpilot.cereal import log
-from openpilot.selfdrive.car.cruise import VCruiseHelper, V_CRUISE_MIN, V_CRUISE_MAX, V_CRUISE_INITIAL, IMPERIAL_INCREMENT
+from openpilot.selfdrive.car.cruise import (
+  IMPERIAL_INCREMENT, PREDICTIVE_TYPE_CURVE, PREDICTIVE_TYPE_SPEED_LIMIT, VCruiseHelper,
+  V_CRUISE_INITIAL, V_CRUISE_MAX, V_CRUISE_MIN,
+)
 from openpilot.cereal import custom
-from opendbc.car.structs import car
+from opendbc.car.structs import car, CarStateIC
 from openpilot.common.constants import CV
 from openpilot.selfdrive.test.longitudinal_maneuvers.maneuver import Maneuver
 
@@ -55,13 +58,14 @@ class TestVCruiseHelper(OpenpilotTestCase):
   def setup_method(self):
     self.CP = car.CarParams(pcmCruise=self.pcm_cruise)
     self.CP_SP = custom.CarParamsSP(pcmCruiseSpeed=self.pcm_cruise_speed)
+    self.CS_IC = CarStateIC()
     self.v_cruise_helper = VCruiseHelper(self.CP, self.CP_SP)
     self.reset_cruise_speed_state()
 
   def reset_cruise_speed_state(self):
     # Two resets previous cruise speed
     for _ in range(2):
-      self.v_cruise_helper.update_v_cruise(car.CarState(cruiseState={"available": False}), enabled=False, is_metric=False)
+      self.v_cruise_helper.update_v_cruise(car.CarState(cruiseState={"available": False}), self.CS_IC, enabled=False, is_metric=False)
 
   def enable(self, v_ego):
     # Simulates user pressing set with a current speed
@@ -79,7 +83,7 @@ class TestVCruiseHelper(OpenpilotTestCase):
         CS = car.CarState(cruiseState={"available": True})
         CS.buttonEvents = [ButtonEvent(type=btn, pressed=pressed)]
 
-        self.v_cruise_helper.update_v_cruise(CS, enabled=True, is_metric=False)
+        self.v_cruise_helper.update_v_cruise(CS, self.CS_IC, enabled=True, is_metric=False)
         assert pressed == (self.v_cruise_helper.v_cruise_kph == self.v_cruise_helper.v_cruise_kph_last)
 
   def test_rising_edge_enable(self):
@@ -94,7 +98,7 @@ class TestVCruiseHelper(OpenpilotTestCase):
                              (True, False)):
       CS = car.CarState(cruiseState={"available": True})
       CS.buttonEvents = [ButtonEvent(type=ButtonType.decelCruise, pressed=pressed)]
-      self.v_cruise_helper.update_v_cruise(CS, enabled=enabled, is_metric=False)
+      self.v_cruise_helper.update_v_cruise(CS, self.CS_IC, enabled=enabled, is_metric=False)
       if pressed:
         self.enable(V_CRUISE_INITIAL * CV.KPH_TO_MS)
 
@@ -112,7 +116,7 @@ class TestVCruiseHelper(OpenpilotTestCase):
       for pressed in (True, False):
         CS = car.CarState(cruiseState={"available": True, "standstill": standstill})
         CS.buttonEvents = [ButtonEvent(type=ButtonType.accelCruise, pressed=pressed)]
-        self.v_cruise_helper.update_v_cruise(CS, enabled=True, is_metric=False)
+        self.v_cruise_helper.update_v_cruise(CS, self.CS_IC, enabled=True, is_metric=False)
 
         # speed should only update if not at standstill and button falling edge
         should_equal = standstill or pressed
@@ -135,7 +139,7 @@ class TestVCruiseHelper(OpenpilotTestCase):
 
       CS = car.CarState(vEgo=float(v_ego), gasPressed=True, cruiseState={"available": True})
       CS.buttonEvents = [ButtonEvent(type=ButtonType.decelCruise, pressed=False)]
-      self.v_cruise_helper.update_v_cruise(CS, enabled=True, is_metric=False)
+      self.v_cruise_helper.update_v_cruise(CS, self.CS_IC, enabled=True, is_metric=False)
 
       # TODO: fix skipping first run due to enabled on rising edge exception
       if v_ego == 0.0:
@@ -154,3 +158,59 @@ class TestVCruiseHelper(OpenpilotTestCase):
       self.enable(float(v_ego))
       assert V_CRUISE_INITIAL <= self.v_cruise_helper.v_cruise_kph <= V_CRUISE_MAX
       assert self.v_cruise_helper.v_cruise_initialized
+
+  def test_curve_prediction_is_a_cap_not_a_setpoint(self):
+    self.v_cruise_helper.v_cruise_kph = 70
+    self.CS_IC.cruiseSpeedLimit = 130 * CV.KPH_TO_MS
+    self.CS_IC.cruiseSpeedLimitPredicative = 80 * CV.KPH_TO_MS
+    self.CS_IC.cruiseSpeedLimitPredicativeType = PREDICTIVE_TYPE_CURVE
+
+    self.v_cruise_helper._update_v_speed_limit(None, self.CS_IC, True, True, True)
+    assert self.v_cruise_helper.v_cruise_kph == 70
+
+    # An interface mismatch with a missing type must fail safe as a cap.
+    self.v_cruise_helper._clear_curve_speed_cap()
+    self.CS_IC.cruiseSpeedLimitPredicativeType = 0
+    self.v_cruise_helper._update_v_speed_limit(None, self.CS_IC, True, True, True)
+    assert self.v_cruise_helper.v_cruise_kph == 70
+
+  def test_curve_cap_opens_only_to_pre_curve_setpoint(self):
+    self.v_cruise_helper.v_cruise_kph = 100
+    self.CS_IC.cruiseSpeedLimit = 130 * CV.KPH_TO_MS
+    self.CS_IC.cruiseSpeedLimitPredicativeType = PREDICTIVE_TYPE_CURVE
+
+    self.CS_IC.cruiseSpeedLimitPredicative = 80 * CV.KPH_TO_MS
+    self.v_cruise_helper._update_v_speed_limit(None, self.CS_IC, True, True, True)
+    assert self.v_cruise_helper.v_cruise_kph == 80
+
+    self.CS_IC.cruiseSpeedLimitPredicative = 90 * CV.KPH_TO_MS
+    self.v_cruise_helper._update_v_speed_limit(None, self.CS_IC, True, True, True)
+    assert self.v_cruise_helper.v_cruise_kph == 90
+
+    self.CS_IC.cruiseSpeedLimitPredicative = 0
+    self.CS_IC.cruiseSpeedLimitPredicativeType = 0
+    self.v_cruise_helper._update_v_speed_limit(None, self.CS_IC, True, True, True)
+    assert self.v_cruise_helper.v_cruise_kph == 100
+
+  def test_predicative_speed_limit_keeps_setpoint_semantics(self):
+    self.v_cruise_helper.v_cruise_kph = 70
+    self.CS_IC.cruiseSpeedLimit = 130 * CV.KPH_TO_MS
+    self.CS_IC.cruiseSpeedLimitPredicative = 80 * CV.KPH_TO_MS
+    self.CS_IC.cruiseSpeedLimitPredicativeType = PREDICTIVE_TYPE_SPEED_LIMIT
+
+    self.v_cruise_helper._update_v_speed_limit(None, self.CS_IC, True, True, True)
+    assert self.v_cruise_helper.v_cruise_kph == 80
+
+  def test_equal_value_speed_limit_replaces_curve_cap_semantics(self):
+    self.v_cruise_helper.v_cruise_kph = 70
+    self.CS_IC.cruiseSpeedLimit = 130 * CV.KPH_TO_MS
+    self.CS_IC.cruiseSpeedLimitPredicative = 80 * CV.KPH_TO_MS
+    self.CS_IC.cruiseSpeedLimitPredicativeType = PREDICTIVE_TYPE_CURVE
+    self.v_cruise_helper._update_v_speed_limit(None, self.CS_IC, True, True, True)
+    assert self.v_cruise_helper.v_cruise_kph == 70
+
+    # The numeric target is unchanged, but the source is now a speed limit and
+    # must recover normal setpoint semantics.
+    self.CS_IC.cruiseSpeedLimitPredicativeType = PREDICTIVE_TYPE_SPEED_LIMIT
+    self.v_cruise_helper._update_v_speed_limit(None, self.CS_IC, True, True, True)
+    assert self.v_cruise_helper.v_cruise_kph == 80

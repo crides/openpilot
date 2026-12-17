@@ -5,6 +5,7 @@ from typing import Any
 
 from openpilot.cereal import custom
 from opendbc.car import structs
+from opendbc.car.structs import CarStateIC, CarParamsIC
 
 _FIELDS = '__dataclass_fields__'  # copy of dataclasses._FIELDS
 
@@ -37,13 +38,17 @@ def asdictref(obj) -> dict[str, Any]:
   return _asdictref_inner(obj)
 
 
-def convert_to_capnp(struct: structs.CarParamsSP | structs.CarStateSP) -> capnp.lib.capnp._DynamicStructBuilder:
+def convert_to_capnp(struct: structs.CarParamsSP | structs.CarStateSP | CarParamsIC | CarStateIC) -> capnp.lib.capnp._DynamicStructBuilder:
   struct_dict = asdictref(struct)
 
   if isinstance(struct, structs.CarParamsSP):
     struct_capnp = custom.CarParamsSP.new_message(**struct_dict)
   elif isinstance(struct, structs.CarStateSP):
     struct_capnp = custom.CarStateSP.new_message(**struct_dict)
+  elif isinstance(struct, CarParamsIC):
+    struct_capnp = custom.CarParamsIC.new_message(**struct_dict)
+  elif isinstance(struct, CarStateIC):
+    struct_capnp = custom.CarStateIC.new_message(**struct_dict)
   else:
     raise ValueError(f"Unsupported struct type: {type(struct)}")
 

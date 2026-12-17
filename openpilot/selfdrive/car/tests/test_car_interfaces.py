@@ -46,13 +46,16 @@ class TestCarInterfaces(OpenpilotTestCase):
                                          alpha_long=alpha_long, is_release=False, docs=False)
     car_params_sp = CarInterface.get_params_sp(car_params, car_name, fingerprints, car_fw,
                                                alpha_long=alpha_long, is_release_sp=False, docs=False)
-    car_interface = CarInterface(car_params, car_params_sp)
+    car_params_ic = CarInterface.get_params_ic(car_params, car_name, fingerprints, car_fw,
+                                               alpha_long=alpha_long, is_release_sp=False, docs=False)
+    car_interface = CarInterface(car_params, car_params_sp, car_params_ic)
     car_params = car_interface.CP.as_reader()
     car_params_sp = car_interface.CP_SP
     sunnypilot_interfaces.setup_interfaces(car_interface)
 
     cc_msg = capnp_random_dict(fuzzy, car.CarControl.schema, real_floats=True)
     cc_sp_msg = capnp_random_dict(fuzzy, custom.CarControlSP.schema, real_floats=True)
+    cc_ic_msg = capnp_random_dict(fuzzy, custom.CarControlIC.schema, real_floats=True)
     # Run car interface
     now_nanos = 0
     CC = car.CarControl.new_message(**cc_msg)
@@ -60,9 +63,10 @@ class TestCarInterfaces(OpenpilotTestCase):
     CC_SP = custom.CarControlSP.new_message(**cc_sp_msg)
     # card converts to the dataclass, which carries fields capnp has not (zoompilot.stockEcuHandBack)
     CC_SP = convert_carControlSP(CC_SP.as_reader())
+    CC_IC = custom.CarControlIC.new_message(**cc_ic_msg).as_reader()
     for _ in range(10):
       car_interface.update([])
-      car_interface.apply(CC, CC_SP, now_nanos)
+      car_interface.apply(CC, CC_SP, CC_IC, now_nanos)
       now_nanos += DT_CTRL * 1e9  # 10 ms
 
     CC = car.CarControl.new_message(**cc_msg)
@@ -72,7 +76,7 @@ class TestCarInterfaces(OpenpilotTestCase):
     CC = CC.as_reader()
     for _ in range(10):
       car_interface.update([])
-      car_interface.apply(CC, CC_SP, now_nanos)
+      car_interface.apply(CC, CC_SP, CC_IC, now_nanos)
       now_nanos += DT_CTRL * 1e9  # 10ms
 
     # Test controller initialization

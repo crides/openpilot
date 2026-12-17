@@ -145,6 +145,8 @@ class PairBigButton(BigButton):
     gui_app.push_widget(dlg)
 
 
+
+
 class DeviceLayoutMici(NavScroller):
   def __init__(self):
     super().__init__()
@@ -162,6 +164,7 @@ class DeviceLayoutMici(NavScroller):
     def reset_calibration_callback():
       params = ui_state.params
       params.remove("CalibrationParams")
+      params.remove("LiveCurvatureParameters")
       params.remove("LiveTorqueParameters")
       params.remove("LiveParametersV2")
       for key in LAG_CACHE_KEYS:

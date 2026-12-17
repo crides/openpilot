@@ -59,6 +59,14 @@ class UIState(UIStateSP):
   def _initialize(self):
     UIStateSP.__init__(self)
     self.params = Params()
+    ic_services = [
+      "lateralCurvatureParameters",
+      "controlsStateIC",
+      "carStateIC",
+      "carControlIC",
+      "carParamsIC",
+      "longitudinalPlanIC",
+    ]
     self.sm = messaging.SubMaster(
       [
         "modelV2",
@@ -83,9 +91,10 @@ class UIState(UIStateSP):
         "carOutput",
         "carControl",
         "vehicleParameters",
-        "testJoystick",
-        "rawAudioData",
-      ] + self.sm_services_ext
+         "testJoystick",
+         "rawAudioData",
+         "chestnutState",
+       ] + ic_services + self.sm_services_ext
     )
 
     self.prime_state = PrimeState()
@@ -125,6 +134,12 @@ class UIState(UIStateSP):
     self.is_body: bool | None = False
     self.CP: car.CarParams | None = None
     self.light_sensor: float = -1.0
+
+    self.enable_accel_bar: bool = False
+    self.ic_show_egpu_temperatures: bool = False
+    self.has_alert: bool = False
+    self.has_status_change: bool = False
+    self._status_prev: UIStatus = self.status
 
     self._params_thread: threading.Thread | None = None
 
@@ -214,6 +229,13 @@ class UIState(UIStateSP):
         self.status = UIStatus.OVERRIDE
       else:
         self.status = UIStatus.ENGAGED if ss.enabled else UIStatus.DISENGAGED
+
+      # detect status change
+      self.has_status_change = True if self.status != self._status_prev else False
+      self._status_prev = self.status
+
+      # check for alert
+      self.has_alert = True if ss.alertSize != 0 else False
 
       self.status = UIStatus(UIStateSP.update_status(ss, self.sm["selfdriveStateSP"], self.sm["onroadEvents"]))
 
@@ -309,6 +331,9 @@ class UIState(UIStateSP):
         self.usb_unknown = False
 
     UIStateSP.update_params(self)
+
+    self.enable_accel_bar = self.params.get_bool("ShowAccelBar")
+    self.ic_show_egpu_temperatures = self.params.get_bool("ICShowEgpuTemperatures")
 
 
 class Device(DeviceSP):
@@ -419,9 +444,11 @@ class Device(DeviceSP):
   def _update_wakefulness(self):
     # Handle interactive timeout
     ignition_just_turned_off = not ui_state.ignition and self._ignition
+    ignition_just_turned_on = ui_state.ignition and not self._ignition
     self._ignition = ui_state.ignition
 
-    if ignition_just_turned_off or any(ev.left_down for ev in gui_app.mouse_events):
+    enable_screen_event = ui_state.ignition and (ui_state.has_alert or ui_state.has_status_change)
+    if ignition_just_turned_off or ignition_just_turned_on or enable_screen_event or any(ev.left_down for ev in gui_app.mouse_events):
       if gui_app.sunnypilot_ui():
         DeviceSP.wake_from_dimmed_onroad_brightness(ui_state, gui_app.mouse_events)
 

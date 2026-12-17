@@ -363,6 +363,8 @@ struct OnroadEventSP @0xda96579883444c35 {
     e2eChime @23;
     laneChangeRoadEdge @24;
     bigModelReady @25;
+    blendfulEnabled @26;
+    blendfulDisabled @27;
   }
 }
 
@@ -508,22 +510,91 @@ struct CustomReserved11 @0xc2243c65e0340384 {
 struct CustomReserved12 @0x9ccdc8676701b412 {
 }
 
-struct CustomReserved13 @0xcd96dafb67a082d0 {
+# infiniteCable claims reserved custom slots from the high end.
+struct OnroadEventIC @0xcd96dafb67a082d0 {
+  events @0 :List(Event);
+
+  struct Event {
+    name @0 :EventName;
+    enable @1 :Bool;
+    noEntry @2 :Bool;
+    warning @3 :Bool;
+    userDisable @4 :Bool;
+    softDisable @5 :Bool;
+    immediateDisable @6 :Bool;
+    preEnable @7 :Bool;
+    permanent @8 :Bool;
+    overrideLongitudinal @9 :Bool;
+    overrideLateral @10 :Bool;
+  }
+
+  enum EventName {
+    steerFaultWarning @0;
+    dashcamModeRadDisEngOn @1;
+    radarDisableFailed @2;
+  }
 }
 
-struct CustomReserved14 @0xb057204d7deadf3f {
+struct ControlsStateIC @0xb057204d7deadf3f {
+  modelDesiredCurvature @0 :Float32;
+  curvatureLearning @1 :CurvatureLearning;
+
+  struct CurvatureLearning {
+    valid @0 :Bool;
+    desiredCurvature @1 :Float32;
+    correction @2 :Float32;  # additive correction requested before actuator limits
+  }
 }
 
-struct CustomReserved15 @0xbd443b539493bc68 {
+struct LongitudinalPlanIC @0xbd443b539493bc68 {
+  leadDistance @0 :Float32;
+  vTarget @1 :Float32;
 }
 
-struct CustomReserved16 @0xfc6241ed8877b611 {
+struct CarStateIC @0xfc6241ed8877b611 {
+  steeringCurvature @0 :Float32;
+  steeringSlightlyPressed @1 :Bool;
+  steerFaultWarning @2 :Bool;
+  radarDisableFailed @3 :Bool;
+  batteryDetails @4 :BatteryDetails;
+  cruiseSpeedLimit @5 :Float32;
+  cruiseSpeedLimitPredicative @6 :Float32;
+  cruiseSpeedLimitPredicativeType @7 :UInt8;
+
+  struct BatteryDetails {
+    capacity @0 :Float32;
+    charge @1 :Float32;
+    soc @2 :Float32;
+    temperature @3 :Float32;
+    heaterActive @4 :Bool;
+    voltage @5 :Float32;
+    current @6 :Float32;
+    power @7 :Float32;
+  }
 }
 
-struct CustomReserved17 @0xa30662f84033036c {
+struct CarControlIC @0xa30662f84033036c {
+  curvatureControllerActive @0 :Bool;
+  rollCompensation @1 :Float32;
+  steerLimited @2 :Bool;
+  forceRHDForBSM @3 :Bool;
+  longComfortMode @4 :Bool;
+  disableCarSteerAlerts @5 :Bool;
+  cruiseSpeedLimit @6 :Bool;
+  cruiseSpeedLimitPredicative @7 :Bool;
+  cruiseSpeedLimitPredReactToSL @8 :Bool;
+  cruiseSpeedLimitPredReactToCurves @9 :Bool;
+  hudLeadFollowTime @10 :Float32;
+  hudLeadDistance @11 :Float32;
 }
 
-struct CustomReserved18 @0xc86a3d38d13eb3ef {
+struct CarParamsIC @0xc86a3d38d13eb3ef {
+  dashcamOnlyReason @0 :DashcamOnlyReason;
+
+  enum DashcamOnlyReason {
+    unknown @0;
+    radarDisableEngineOn @1;
+  }
 }
 
 # zoompilot: the liveTorqueParametersSP message (torqued_ext), on the last of sunnypilot's
@@ -895,4 +966,21 @@ struct LongitudinalPlanZP @0xc3b0556e1118c2db {
       lowSpeed @17;     # retired 2026-10, older logs only
     }
   }
+struct LateralCurvatureParameters @0x2163d132ddef70e8 {
+  liveValid @0 :Bool;
+  version @1 :Int32;
+  useParams @2 :Bool;
+  currentCorrection @3 :Float32;
+  currentBias @4 :Float32;
+  currentBucketPoints @5 :UInt16;
+  totalBucketPoints @6 :UInt16;
+  calPerc @7 :Int8;
+  bucketSpeed @8 :Int8;
+  corrections @9 :List(Float32);
+  counts @10 :List(UInt16);
+  biases @11 :List(Float32);
+  bucketCurvature @12 :Int8;
+  fitValid @13 :List(Bool);
+  previewCorrections @14 :List(Float32);
+  previewValid @15 :List(Bool);
 }

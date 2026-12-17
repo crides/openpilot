@@ -70,4 +70,3 @@ class TestGpsFuser(OpenpilotTestCase):
     self.drive(f, 120, start=t, gps=lambda _, e: SimpleNamespace(hasFix=False, horizontalAccuracy=0.0, verticalAccuracy=0.0,
                                                                   speedAccuracy=0.0, latitude=0.0, longitude=0.0))
     self.assertFalse(f.valid)
-

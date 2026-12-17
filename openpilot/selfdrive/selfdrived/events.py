@@ -28,9 +28,14 @@ EVENT_NAME = {v: k for k, v in EventName.schema.enumerants.items()}
 
 
 class Events(EventsBase):
-  def __init__(self):
+  def __init__(self, events_ic: EventsBase | None = None):
     super().__init__()
     self.event_counters = dict.fromkeys(EVENTS.keys(), 0)
+    self.events_ic = events_ic
+
+  def contains(self, event_type: str) -> bool:
+    # Both state machines see IC event types, but each schema keeps its own event IDs.
+    return super().contains(event_type) or (self.events_ic is not None and self.events_ic.contains(event_type))
 
   def get_events_mapping(self) -> dict[int, dict[str, Alert | AlertCallbackType]]:
     return EVENTS

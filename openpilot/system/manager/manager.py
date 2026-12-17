@@ -12,6 +12,7 @@ from openpilot.sunnypilot.common.ignition import get_ignition_state
 from openpilot.common.params import Params, ParamKeyFlag
 from openpilot.common.text_window import TextWindow
 from openpilot.common.hardware import HARDWARE, PC
+from openpilot.system.hardware.chestnut.power import ChestnutOffroadPower
 from openpilot.system.manager.helpers import unblock_stdout, save_bootlog
 from openpilot.system.manager.process import ensure_running
 from openpilot.system.manager.process_config import managed_processes
@@ -146,6 +147,9 @@ def manager_thread() -> None:
   # a stop with no cancel: proceeds on any hand-back answer, or after the bound with none
   stop_gate = StockEcuHandBackGate(params)
   eps_flash_hold_logged = False
+  # ic2's chestnut offroad power keeps the model processes warm offroad
+  chestnut_power = ChestnutOffroadPower()
+  model_processes = (managed_processes['modeld'], managed_processes['modeld_tinygrad'])
 
   while True:
     sm.update(1000)
@@ -169,6 +173,11 @@ def manager_thread() -> None:
     ignition_prev = ignition
 
     ensure_running(managed_processes.values(), started, params=params, CP=sm['carParams'], not_run=ignore)
+
+    # ensure_running has requested both model processes to stop when offroad.
+    chestnut_power.update(time.monotonic(), fresh=sm.updated['deviceState'] and sm.valid['deviceState'],
+                          started=started, present=sm['deviceState'].chestnutPresent,
+                          model_running=any(p.proc is not None and p.proc.exitcode is None for p in model_processes))
 
     running = ' '.join("{}{}\u001b[0m".format("\u001b[32m" if p.proc.is_alive() else "\u001b[31m", p.name)
                        for p in managed_processes.values() if p.proc)

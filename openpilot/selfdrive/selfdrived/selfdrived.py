@@ -19,6 +19,7 @@ from openpilot.common.gps import get_gps_location_service
 from openpilot.selfdrive.car.car_events import CarEvents
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.selfdrive.selfdrived.events import Events, ET
+from openpilot.selfdrive.selfdrived.events_ic import EventNameIC, EventsIC
 from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
@@ -49,6 +50,7 @@ LaneChangeDirection = log.LaneChangeDirection
 EventName = log.OnroadEvent.EventName
 ButtonType = car.CarState.ButtonEvent.Type
 SafetyModel = car.CarParams.SafetyModel
+
 AlertLevel = log.DriverMonitoringState.AlertLevel
 MonitoringPolicy = log.DriverMonitoringState.MonitoringPolicy
 TurnDirection = custom.ModelDataV2SP.TurnDirection
@@ -57,7 +59,7 @@ IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
 
 
 class SelfdriveD:
-  def __init__(self, CP=None, CP_SP=None):
+  def __init__(self, CP=None, CP_SP=None, CP_IC=None):
     self.params = Params()
 
     # Ensure the current branch is cached, otherwise the first cycle lags
@@ -77,6 +79,13 @@ class SelfdriveD:
     else:
       self.CP_SP = CP_SP
 
+    if CP_IC is None:
+      cloudlog.info("selfdrived is waiting for CarParamsIC")
+      self.CP_IC = messaging.log_from_bytes(self.params.get("CarParamsIC", block=True), custom.CarParamsIC)
+      cloudlog.info("selfdrived got CarParamsIC")
+    else:
+      self.CP_IC = CP_IC
+
     self.car_events = CarEvents(self.CP)
 
     self.pose_calibrator = PoseCalibrator()
@@ -89,7 +98,7 @@ class SelfdriveD:
     self.big_model_ready_t = 0.
 
     # Setup sockets
-    self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents'] + ['selfdriveStateSP', 'onroadEventsSP'])
+    self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents', 'selfdriveStateSP', 'onroadEventsSP', 'onroadEventsIC'])
 
     self.gps_location_service = get_gps_location_service(self.params)
     self.gps_packets = [self.gps_location_service]
@@ -100,6 +109,8 @@ class SelfdriveD:
     self.car_state_sock = messaging.sub_sock('carState', timeout=20)
 
     ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'lateralManeuverPlan'] + ['modelDataV2SP', 'longitudinalPlanSP', 'carStateSP']
+    if not Params().get_bool("EnableCurvatureD"):
+      ignore += ['lateralCurvatureParameters']
     if SIMULATION:
       ignore += ['cabinCameraState', 'managerState']
     if REPLAY:
@@ -107,9 +118,9 @@ class SelfdriveD:
       ignore += ['narrowRoadCameraState', 'wideRoadCameraState']
     self.sm = messaging.SubMaster(['deviceState', 'pandaStates', 'peripheralState', 'modelV2', 'extrinsicsCalibration',
                                    'carOutput', 'driverMonitoringState', 'longitudinalPlan', 'deviceMotion', 'lateralDelay',
-                                   'managerState', 'vehicleParameters', 'radarState', 'lateralTorqueParameters',
+                                   'managerState', 'vehicleParameters', 'radarState', 'lateralTorqueParameters', 'lateralCurvatureParameters',
                                    'controlsState', 'carControl', 'driverAssistance', 'alertDebug', 'userBookmark',
-                                   'lateralManeuverPlan', 'modelDataV2SP', 'longitudinalPlanSP', 'carStateSP'] + \
+                                   'lateralManeuverPlan', 'modelDataV2SP', 'longitudinalPlanSP', 'carStateSP', 'carStateIC'] + \
                                    self.camera_packets + self.sensor_packets + self.gps_packets,
                                   ignore_alive=ignore, ignore_avg_freq=ignore,
                                   ignore_valid=ignore, frequency=int(1/DT_CTRL))
@@ -130,7 +141,9 @@ class SelfdriveD:
 
     self.CS_prev = car.CarState.new_message()
     self.AM = AlertManager()
-    self.events = Events()
+    self.events_ic = EventsIC()
+    self.events_ic_prev = []
+    self.events = Events(self.events_ic)
 
     self.initialized = False
     self.enabled = False
@@ -143,12 +156,18 @@ class SelfdriveD:
     self.events_prev = []
     self.logged_comm_issue = None
     self.not_running_prev = None
-    self.personality = self._personality_param = get_sanitize_int_param(
+    self.personality = get_sanitize_int_param(
       "LongitudinalPersonality",
       min(log.LongitudinalPersonality.schema.enumerants.values()),
       max(log.LongitudinalPersonality.schema.enumerants.values()),
       self.params
     )
+    self.personality_lock = threading.Lock()
+    self.personality_write_event = threading.Event()
+    self.personality_write_pending: int | None = None
+    self.personality_generation = 0
+    self.distance_button_pressed_frame: int | None = None
+    self.distance_button_long_press = False
     self.recalibrating_seen = False
     self.startup_cruise_checked = False
     self.dm_lockout_set = False
@@ -175,7 +194,11 @@ class SelfdriveD:
     if not car_recognized and openpilot_enabled:
       self.events.add(EventName.carUnrecognized, static=True)
     elif self.CP.passive:
-      self.events.add(EventName.dashcamMode, static=True)
+      dashcam_reason = self.CP_IC.dashcamOnlyReason
+      if dashcam_reason == custom.CarParamsIC.DashcamOnlyReason.radarDisableEngineOn:
+        self.events_ic.add(EventNameIC.dashcamModeRadDisEngOn, static=True)
+      else:
+        self.events.add(EventName.dashcamMode, static=True)
 
     self.events_sp = EventsSP()
     self.events_sp_prev = []
@@ -193,20 +216,22 @@ class SelfdriveD:
 
     self.events.clear()
     self.events_sp.clear()
+    self.events_ic.clear()
 
     if self.sm['controlsState'].lateralControlState.which() == 'debugState':
       self.events.add(EventName.joystickDebug)
       self.startup_event = None
 
     loading = self.chestnut_loading
+    big_active = self.chestnut_active
     if self.big_model_loading and not loading:
       self.big_model_ready_t = time.monotonic()
-      self.events_sp.add(custom.OnroadEventSP.EventName.bigModelReady)
+      if big_active is True:
+        self.events_sp.add(custom.OnroadEventSP.EventName.bigModelReady)
     self.big_model_loading = loading
     if self.big_model_loading:
       self.events.add(EventName.bigModelLoading)
 
-    big_active = self.chestnut_active
     chestnut_present = self.sm['deviceState'].chestnutPresent
     model_unavailable = big_active is True and self.sm.seen['modelV2'] and not self.sm.alive['modelV2']
     big_failed = big_active is False or model_unavailable or (self.big_model_active and not chestnut_present)
@@ -306,6 +331,12 @@ class SelfdriveD:
         (CS.brakePressed and (not self.CS_prev.brakePressed or not CS.standstill)) or \
         (CS.regenBraking and (not self.CS_prev.regenBraking or not CS.standstill)):
         self.events.add(EventName.pedalPressed)
+
+      cs_ic = self.sm['carStateIC']
+      if self.CP.brand not in ('body', 'mock') and cs_ic.steerFaultWarning:
+        self.events_ic.add(EventNameIC.steerFaultWarning)
+      if cs_ic.radarDisableFailed:
+        self.events_ic.add(EventNameIC.radarDisableFailed)
 
       # Audible alert when stock cruise was already on at startup, since openpilot will cancel it
       if not self.startup_cruise_checked:
@@ -535,12 +566,9 @@ class SelfdriveD:
 
     self.personality = self.selfdrived_zp.update(CS, self.sm['carStateSP'], self.events, self.events_sp, self.icbm, self.personality)
 
-    # Decrement personality on distance button press
-    if self.CP.openpilotLongitudinalControl:
-      if any(not be.pressed and be.type == ButtonType.gapAdjustCruise for be in CS.buttonEvents) and self.selfdrived_zp.gap_release_steps:
-        self.personality = (self.personality - 1) % 3
-        self.params.put('LongitudinalPersonality', self.personality)
-        self.events.add(EventName.personalityChanged)
+    # the distance button belongs to ic2's threaded machinery: personality cycling happens
+    # off the 100 Hz loop there, and the 1 s hold toggles Blendful
+    self._update_distance_button(CS)
 
     self.icbm.run(CS, self.sm['carControl'], self.sm['longitudinalPlanSP'], self.is_metric)
 
@@ -603,9 +631,10 @@ class SelfdriveD:
                      self.state_machine.soft_disable_timer, pers]
 
     alerts = self.events.create_alerts(self.state_machine.current_alert_types, callback_args)
+    alerts_ic = self.events_ic.create_alerts(self.state_machine.current_alert_types, callback_args)
     alerts_sp = self.events_sp.create_alerts(self.state_machine.current_alert_types, callback_args)
 
-    self.AM.add_many(self.sm.frame, alerts + alerts_sp)
+    self.AM.add_many(self.sm.frame, alerts + alerts_ic + alerts_sp)
     self.AM.process_alerts(self.sm.frame, clear_event_types)
 
   def publish_selfdriveState(self, CS):
@@ -667,6 +696,14 @@ class SelfdriveD:
       self.pm.send('onroadEventsSP', ce_send_sp)
     self.events_sp_prev = self.events_sp.names.copy()
 
+    # IC event IDs are logged separately; state machines already processed them in this cycle.
+    if (self.sm.frame % int(1. / DT_CTRL) == 0) or (self.events_ic.names != self.events_ic_prev):
+      ce_send_ic = messaging.new_message('onroadEventsIC')
+      ce_send_ic.valid = True
+      ce_send_ic.onroadEventsIC.events = self.events_ic.to_msg()
+      self.pm.send('onroadEventsIC', ce_send_ic)
+    self.events_ic_prev = self.events_ic.names.copy()
+
   def step(self):
     CS = self.data_sample()
     self.update_events(CS)
@@ -681,6 +718,46 @@ class SelfdriveD:
 
     self.CS_prev = CS
 
+  def _update_distance_button(self, CS):
+    if not CS.canValid:
+      self.distance_button_pressed_frame = None
+      self.distance_button_long_press = False
+      return
+
+    released = False
+    for button in CS.buttonEvents:
+      if button.type == ButtonType.gapAdjustCruise:
+        if button.pressed:
+          if self.distance_button_pressed_frame is None:
+            self.distance_button_pressed_frame = self.sm.frame
+        else:
+          released = True
+
+    if self.distance_button_pressed_frame is None:
+      return
+    if not self.distance_button_long_press and (self.sm.frame - self.distance_button_pressed_frame) * DT_CTRL >= 1.0:
+      self.distance_button_long_press = True
+      if self.params.get("ModelRunnerTypeCache") == custom.ModelManagerSP.Runner.tinygrad:
+        enabled = not self.params.get_bool("Blendful")
+        self.params.put_bool("Blendful", enabled)
+        event = custom.OnroadEventSP.EventName.blendfulEnabled if enabled else custom.OnroadEventSP.EventName.blendfulDisabled
+        self.events_sp.add(event)
+    if released:
+      if not self.distance_button_long_press and self.CP.openpilotLongitudinalControl:
+        self._change_personality()
+        self.events.add(EventName.personalityChanged)
+      self.distance_button_pressed_frame = None
+      self.distance_button_long_press = False
+
+  def _change_personality(self) -> tuple[int, int]:
+    with self.personality_lock:
+      old_personality = self.personality
+      self.personality = (self.personality - 1) % 3
+      self.personality_write_pending = self.personality
+      self.personality_generation += 1
+      self.personality_write_event.set()
+      return old_personality, self.personality
+
   # file reads can block for 100+ ms when the disk is busy, so keep them off the 100 Hz loop
   def params_thread(self, evt):
     while not evt.is_set():
@@ -689,24 +766,52 @@ class SelfdriveD:
       self.is_metric = self.params.get_bool("IsMetric")
       self.is_ldw_enabled = self.params.get_bool("IsLdwEnabled")
       self.disengage_on_accelerator = self.params.get_bool("DisengageOnAccelerator")
-      personality = self.params.get("LongitudinalPersonality", return_default=True)
-      if personality != self._personality_param:
-        self.personality = self._personality_param = personality
+      with self.personality_lock:
+        personality_generation = self.personality_generation
+      personality_param = self.params.get("LongitudinalPersonality", return_default=True)
+      with self.personality_lock:
+        # A slow write must not let a stale read undo a button press.
+        if self.personality_write_pending is None and personality_generation == self.personality_generation:
+          self.personality = personality_param
 
       self.mads.read_params()
       time.sleep(0.1)
 
+  def personality_write_thread(self, evt):
+    while not evt.is_set():
+      self.personality_write_event.wait()
+      if evt.is_set():
+        break
+      with self.personality_lock:
+        selected = self.personality_write_pending
+        self.personality_write_event.clear()
+      if selected is None:
+        continue
+
+      self.params.put('LongitudinalPersonality', selected, block=True)
+      with self.personality_lock:
+        if self.personality_write_pending == selected:
+          self.personality_write_pending = None
+        else:
+          self.personality_write_event.set()
+        # Invalidate reads that began before the committed value was visible.
+        self.personality_generation += 1
+
   def run(self):
     e = threading.Event()
     t = threading.Thread(target=self.params_thread, args=(e, ))
+    personality_writer = threading.Thread(target=self.personality_write_thread, args=(e, ))
     try:
       t.start()
+      personality_writer.start()
       while True:
         self.step()
         self.rk.monitor_time()
     finally:
       e.set()
+      self.personality_write_event.set()
       t.join()
+      personality_writer.join()
 
 
 def main():
