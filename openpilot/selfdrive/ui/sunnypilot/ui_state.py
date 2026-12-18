@@ -12,6 +12,7 @@ from opendbc.car.structs import car
 from opendbc.sunnypilot.car.interfaces import has_bsm
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.display import OnroadBrightness
+from openpilot.selfdrive.ui.sunnypilot.ui_state_jetlink import UIStateJetlink
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_active_source
 from openpilot.sunnypilot.sunnylink.sunnylink_state import SunnylinkState
 from openpilot.system.ui.lib.application import gui_app
@@ -29,7 +30,7 @@ class OnroadTimerStatus(Enum):
   RESUME = 2
 
 
-class UIStateSP:
+class UIStateSP(UIStateJetlink):
   CP: "car.CarParams | None"
   has_longitudinal_control: bool
   chestnut_present: bool
@@ -39,6 +40,7 @@ class UIStateSP:
 
   def __init__(self):
     self.params = Params()
+    UIStateJetlink.__init__(self)
     self.CP_SP: custom.CarParamsSP | None = None
     self.has_icbm: bool = False
     self.is_sp_release: bool = self.params.get_bool("IsReleaseSpBranch")
@@ -76,6 +78,7 @@ class UIStateSP:
     self._sp_initialized: bool = False
 
   def update(self) -> None:
+    self.update_jetlink()
     if self.sunnylink_enabled:
       self.sunnylink_state.start()
     else:
@@ -170,6 +173,7 @@ class UIStateSP:
       self.has_icbm = self.CP_SP.intelligentCruiseButtonManagementAvailable and self.params.get_bool("IntelligentCruiseButtonManagement")
 
     self._enforce_constraints()
+    self.update_params_jetlink()
     source = get_active_source(chestnut=self.chestnut_present, chestnut_active=self.chestnut_active,
                                chestnut_loading=self.chestnut_loading, offroad=self.is_offroad())
     self.active_bundle = self.params.get(ACTIVE_BUNDLE_KEYS[source])
