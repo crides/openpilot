@@ -211,6 +211,8 @@ class Car:
 
     # Update carState from CAN
     CS, CS_SP, CS_IC = self.CI.update(can_list)
+    # card_ext writes CS_SP's zoompilot nest, which only the capnp struct has
+    CS_SP = convert_to_capnp(CS_SP)
 
     # Update radar tracks from CAN
     RD: structs.RadarDataT | None = self.RI.update(can_list)
@@ -239,10 +241,9 @@ class Car:
     CS.vCruise = float(self.v_cruise_helper.v_cruise_kph)
     CS.vCruiseCluster = float(self.v_cruise_helper.v_cruise_cluster_kph)
 
-    CS_SP_capnp = convert_to_capnp(CS_SP)
     CS_IC_capnp = convert_to_capnp(CS_IC)
 
-    return CS, CS_SP_capnp, CS_IC_capnp, RD
+    return CS, CS_SP, CS_IC_capnp, RD
 
   def state_publish(self, CS: car.CarState, CS_SP: custom.CarStateSP, CS_IC: custom.CarStateIC, RD: structs.RadarDataT | None):
     """carState and carParams publish loop"""
