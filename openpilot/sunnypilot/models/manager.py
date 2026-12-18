@@ -20,7 +20,9 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware.hw import Paths
 
 from openpilot.cereal import messaging, custom
+from openpilot.sunnypilot.models.carry_over import carry_over_picks
 from openpilot.sunnypilot.models.fetcher import ModelFetcher
+from openpilot.sunnypilot.models.fetcher_jetlink import ModelFetcherJetlink
 from openpilot.sunnypilot.models.helpers import (ACTIVE_BUNDLE_KEYS, get_active_bundle, get_selected_bundle,
                                                   resolve_bundle_by_ref, validate_active_bundles, verify_file)
 
@@ -180,7 +182,7 @@ class ModelManagerSP:
 
   def __init__(self):
     self.params = Params()
-    self.model_fetcher = ModelFetcher(self.params)
+    self.model_fetcher = ModelFetcherJetlink(self.params)
     self.pm = messaging.PubMaster(["modelManagerSP"])
     self.sm = messaging.SubMaster(["deviceState"])
     self.chestnut_present = False
@@ -392,10 +394,13 @@ class ModelManagerSP:
 
   async def _download_bundle(self, model_bundle: custom.ModelManagerSP.ModelBundle, destination_path: str, source: str) -> None:
     self.selected_bundle = model_bundle
-    self.selected_bundle.status = custom.ModelManagerSP.DownloadStatus.downloading
-    for model in self.selected_bundle.models:
-      model.artifact.downloadProgress.status = custom.ModelManagerSP.DownloadStatus.downloading
-    self._report_status()
+    # jetlink's big models have no files on the comma (the device runs the ONNX): such a bundle goes straight to
+    # downloaded below. Said to be downloading with no files, the panels would show a download that never runs
+    if self.selected_bundle.models:
+      self.selected_bundle.status = custom.ModelManagerSP.DownloadStatus.downloading
+      for model in self.selected_bundle.models:
+        model.artifact.downloadProgress.status = custom.ModelManagerSP.DownloadStatus.downloading
+      self._report_status()
     os.makedirs(destination_path, exist_ok=True)
 
     try:
@@ -467,10 +472,12 @@ class ModelManagerSP:
         self.chestnut_present = self.sm['deviceState'].chestnutPresent
         self.source_models = {source: self.model_fetcher.get_bundles_for_source(source) for source in ModelFetcher.MODEL_SOURCES}
         self.available_models = self.source_models[ModelFetcher.active_source(self.chestnut_present)]
-        validate_active_bundles(self.params, self.source_models)
+        cleared = validate_active_bundles(self.params, self.source_models)
+        carry_over_picks(self.params, self.source_models, cleared)
         self.active_bundle = get_active_bundle(self.params, chestnut=self.chestnut_present)
 
-        if get_selected_bundle(self.params, "chestnut") is not None and get_selected_bundle(self.params, "qcom") is None:
+        # a chestnut runs its pick in modeld_v2 alone; jetlink joins stock modeld too, so the small slot stays as chosen
+        if self.chestnut_present and get_selected_bundle(self.params, "chestnut") is not None and get_selected_bundle(self.params, "qcom") is None:
           if self.params.get("ModelManager_DownloadRef") is None:
             from openpilot.sunnypilot.models.model_name import DEFAULT_MODEL_REF
             self.params.put("ModelManager_DownloadRef", DEFAULT_MODEL_REF)
