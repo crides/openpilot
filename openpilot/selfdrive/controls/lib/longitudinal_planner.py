@@ -54,7 +54,9 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.a_cruise = init_a
     self.output_a_target = init_a
     self.output_should_stop = False
-    self.output_v_target = 0.0
+    # infiniteCable's plan speed for longitudinalPlanIC; not output_v_target, which LongitudinalPlannerSP
+    # (the same object) owns as the SCC/SLA target speed
+    self.output_v_target_ic = 0.0
 
     self.v_desired_trajectory = np.zeros(CONTROL_N)
     self.a_desired_trajectory = np.zeros(CONTROL_N)
@@ -147,7 +149,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
 
     self.v_desired_filter.x = self.v_desired_filter.x + self.dt * (self.output_a_target + a_prev) / 2.0
-    self.output_v_target = get_speed_from_plan(self.v_desired_trajectory, CONTROL_N_T_IDX, action_t=action_t)
+    self.output_v_target_ic = get_speed_from_plan(self.v_desired_trajectory, CONTROL_N_T_IDX, action_t=action_t)
 
   def publish(self, sm, pm):
     plan_send = messaging.new_message('longitudinalPlan')
@@ -177,7 +179,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     plan_ic_send = messaging.new_message('longitudinalPlanIC')
     plan_ic_send.valid = sm.all_checks()
     plan_ic_send.longitudinalPlanIC.leadDistance = get_lead_distance(sm['radarState'])
-    plan_ic_send.longitudinalPlanIC.vTarget = float(self.output_v_target)
+    plan_ic_send.longitudinalPlanIC.vTarget = float(self.output_v_target_ic)
     pm.send('longitudinalPlanIC', plan_ic_send)
 
     self.publish_longitudinal_plan_sp(sm, pm)
