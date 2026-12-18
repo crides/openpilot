@@ -507,10 +507,8 @@ struct GpsLocationSP @0xcb9fd56c7057593a {
 struct CustomReserved11 @0xc2243c65e0340384 {
 }
 
-struct CustomReserved12 @0x9ccdc8676701b412 {
-}
-
-# infiniteCable claims reserved custom slots from the high end.
+# infiniteCable claims reserved custom slots from the high end (@139-144); lateralCurvatureParameters
+# sits on @138, as zoompilot already held @145 (CustomReserved19, liveTorqueParametersSP).
 struct OnroadEventIC @0xcd96dafb67a082d0 {
   events @0 :List(Event);
 

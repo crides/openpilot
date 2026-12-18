@@ -2668,14 +2668,14 @@ struct Event {
     modelDataV2SP @116 :Custom.ModelDataV2SP;
     gpsLocationSP @136 :Custom.GpsLocationSP;
     customReserved11 @137 :Custom.CustomReserved11;
-    customReserved12 @138 :Custom.CustomReserved12;
+    lateralCurvatureParameters @138 :Custom.LateralCurvatureParameters;  # infiniteCable; @145 stays zoompilot's
     onroadEventsIC @139 :Custom.OnroadEventIC;
     controlsStateIC @140 :Custom.ControlsStateIC;
     longitudinalPlanIC @141 :Custom.LongitudinalPlanIC;
     carStateIC @142 :Custom.CarStateIC;
     carControlIC @143 :Custom.CarControlIC;
     carParamsIC @144 :Custom.CarParamsIC;
-    lateralCurvatureParameters @145 :Custom.LateralCurvatureParameters;
+    customReserved19 @145 :Custom.CustomReserved19;  # zoompilot: liveTorqueParametersSP
 
     # *********** legacy + deprecated ***********
     model @9 :Deprecated.ModelData; # TODO: rename modelV2 and mark this as deprecated
