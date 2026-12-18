@@ -10,6 +10,7 @@ import pytest
 
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import custom
+from opendbc.car.structs import CarStateIC
 from opendbc.car import structs
 from openpilot.common.params import Params
 from openpilot.selfdrive.car.cruise import VCruiseHelper
@@ -196,20 +197,20 @@ class TestCardHandover:
     helper = self._helper(params)
     params.put_bool("SmartCruiseControlVision", True, block=True)
     helper.read_custom_set_speed_params()
-    helper.update_v_cruise(_cs(cruise_enabled=True), True, False)
+    helper.update_v_cruise(_cs(cruise_enabled=True), CarStateIC(), True, False)
     assert helper.pcm_cruise_speed  # engaged: unchanged
-    helper.update_v_cruise(_cs(cruise_enabled=False), False, False)
+    helper.update_v_cruise(_cs(cruise_enabled=False), CarStateIC(), False, False)
     assert not helper.pcm_cruise_speed
 
   def test_a_held_button_holds_the_switch_until_it_settles(self, params):
     helper = self._helper(params, active=True)
     helper.read_custom_set_speed_params()  # nothing demands ICBM
-    helper.update_v_cruise(_cs(buttons=[(ButtonType.accelCruise, True)]), False, False)
-    helper.update_v_cruise(_cs(), False, False)
+    helper.update_v_cruise(_cs(buttons=[(ButtonType.accelCruise, True)]), CarStateIC(), False, False)
+    helper.update_v_cruise(_cs(), CarStateIC(), False, False)
     assert not helper.pcm_cruise_speed  # still held: no switch
-    helper.update_v_cruise(_cs(buttons=[(ButtonType.accelCruise, False)]), False, False)
+    helper.update_v_cruise(_cs(buttons=[(ButtonType.accelCruise, False)]), CarStateIC(), False, False)
     assert not helper.pcm_cruise_speed  # release frame: cruise.py's timers settle this frame
-    helper.update_v_cruise(_cs(), False, False)
+    helper.update_v_cruise(_cs(), CarStateIC(), False, False)
     assert helper.pcm_cruise_speed
     assert not any(helper.button_timers.values()) and not any(helper.enable_button_timers.values())
 
@@ -219,7 +220,7 @@ class TestCardHandover:
     assert helper.cruise_arbiter.applicable
     params.put("SpeedLimitMode", int(Mode.warning), block=True)
     helper.read_custom_set_speed_params()
-    helper.update_v_cruise(_cs(), False, False)
+    helper.update_v_cruise(_cs(), CarStateIC(), False, False)
     assert helper.pcm_cruise_speed and not helper.cruise_arbiter.applicable
 
 

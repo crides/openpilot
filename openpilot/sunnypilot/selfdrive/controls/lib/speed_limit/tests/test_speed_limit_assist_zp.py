@@ -37,7 +37,7 @@ class TestSpeedLimitAssistZP:
     params.put("SpeedLimitValueOffset", 0, block=True)
     CarInterface = interfaces[CAR]
     CP = CarInterface.get_non_essential_params(CAR)
-    CI = CarInterface(CP, CarInterface.get_non_essential_params_sp(CP, CAR))
+    CI = CarInterface(CP, CarInterface.get_non_essential_params_sp(CP, CAR), CarInterface.get_non_essential_params_ic(CP, CAR))
     CI.CP.openpilotLongitudinalControl = True
     sunnypilot_interfaces.setup_interfaces(CI, params)
     self.sla = SpeedLimitAssistZP(CI.CP, CI.CP_SP)

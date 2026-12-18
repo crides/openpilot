@@ -26,6 +26,7 @@ bug the tests built on this harness exist to catch.
 import random
 
 from openpilot.cereal import custom
+from opendbc.car.structs import CarStateIC
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
@@ -228,7 +229,7 @@ class Loop:
     CS = CS if CS is not None else self._cs()
     lp_msg, cc_msg = lp_msg or self._lp_sp(), cc_msg or self._cc_sp()
     self.helper.update_speed_limit_assist(self.is_metric, lp_msg)
-    self.helper.update_v_cruise(CS, enabled=enabled, is_metric=self.is_metric)
+    self.helper.update_v_cruise(CS, CarStateIC(), enabled=enabled, is_metric=self.is_metric)
     # card's post-update hook (CardExt.update_v_cruise_post)
     self.helper.update_plan_regime(lp_msg, cc_msg)
     self.helper.reconcile_setpoint_with_dash(CS)

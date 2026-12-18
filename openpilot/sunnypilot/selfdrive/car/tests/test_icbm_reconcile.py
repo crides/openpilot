@@ -12,6 +12,7 @@ SET- while overriding is disabled.
 import pytest
 
 from openpilot.cereal import custom
+from opendbc.car.structs import CarStateIC
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
@@ -70,7 +71,7 @@ class TestSetpointReconcile:
 
   def run_frames(self, CS, n=1, enabled=True):
     for _ in range(n):
-      self.v_cruise_helper.update_v_cruise(CS, enabled=enabled, is_metric=self.is_metric)
+      self.v_cruise_helper.update_v_cruise(CS, CarStateIC(), enabled=enabled, is_metric=self.is_metric)
       self.v_cruise_helper.reconcile_setpoint_with_dash(CS)  # card runs it right after (CardExt)
       CS.buttonEvents = []
 
@@ -238,11 +239,11 @@ class TestSetpointReconcile:
     self.v_cruise_helper.v_cruise_kph = 100.
     CS = make_car_state(dash_kph=100., held_kph=97., available=True,
                         button_events=[ButtonEvent(type=ButtonType.accelCruise, pressed=True)])
-    self.v_cruise_helper.update_v_cruise(CS, enabled=True, is_metric=True)
+    self.v_cruise_helper.update_v_cruise(CS, CarStateIC(), enabled=True, is_metric=True)
     self.v_cruise_helper.reconcile_setpoint_with_dash(CS)
     for _ in range(int(RECONCILE_SETTLE_TIME / DT_CTRL) + 2):
       CS = make_car_state(dash_kph=101., held_kph=98., available=True)
-      self.v_cruise_helper.update_v_cruise(CS, enabled=True, is_metric=True)
+      self.v_cruise_helper.update_v_cruise(CS, CarStateIC(), enabled=True, is_metric=True)
       self.v_cruise_helper.reconcile_setpoint_with_dash(CS)
     assert round(self.v_cruise_helper.v_cruise_kph) == 101
 

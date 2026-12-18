@@ -9,6 +9,7 @@ from unittest.mock import Mock
 
 from openpilot.cereal import messaging
 from openpilot.selfdrive.selfdrived.events import Events
+from openpilot.selfdrive.selfdrived.events_ic import EventsIC
 from openpilot.selfdrive.selfdrived.selfdrived import SelfdriveD
 from openpilot.sunnypilot.selfdrive.selfdrived.model_events import ModelEventsSP
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
@@ -37,7 +38,8 @@ def make_selfdrived(chestnut_present: bool = False, enabled: bool = False, mads_
     sd.sm.valid[service] = True
   sd.sm.seen['deviceState'] = sd.sm.alive['deviceState'] = True
   sd.sm['deviceState'].chestnutPresent = chestnut_present
-  sd.events = Events()
+  sd.events_ic = EventsIC()
+  sd.events = Events(sd.events_ic)
   sd.events_sp = EventsSP()
   sd.model_events = ModelEventsSP()
   sd.params = Mock()

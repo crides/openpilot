@@ -34,7 +34,7 @@ def nnlc_controller(car_name):
   CarInterface = interfaces[car_name]
   CP = CarInterface.get_non_essential_params(car_name)
   CP_SP = CarInterface.get_non_essential_params_sp(CP, car_name)
-  CI = CarInterface(CP, CP_SP)
+  CI = CarInterface(CP, CP_SP, CarInterface.get_non_essential_params_ic(CP, car_name))
   sunnypilot_interfaces.setup_interfaces(CI, params)
   controller = LatControlTorque(CP.as_reader(), convert_to_capnp(CP_SP).as_reader(), CI, DT_CTRL)
   return CP, controller

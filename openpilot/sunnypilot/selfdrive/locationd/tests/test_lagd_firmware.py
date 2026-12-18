@@ -301,6 +301,8 @@ class TestSpeedLead:
         return self.d.get(k, 0.2 if k == "LagdToggleDelay" else None)
     t = LagdToggle.__new__(LagdToggle)
     t.CP, t.params, t.lag, t.steer_actuator_delay, t.speed_lead = cp(), P(), 0.0, 0.40, 0.0
+    # infiniteCable's cache writer state, as __init__ sets it
+    t.lagd_toggle, t.software_delay, t._cached_lag, t._last_cache_write, t._first_update = False, 0.2, 0.0, 0.0, True
     t.update(messaging.new_message('lateralDelay'))
     assert t.lag == pytest.approx(0.60) and t.params.d["LagdValueCache"] == pytest.approx(0.60)
     t.speed_lead = 0.05

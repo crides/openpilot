@@ -31,7 +31,8 @@ def test_card_controls_update_runs(platform, alpha_long):
     fingerprints = {bus: {} for bus in range(7)}
     CP = CarInterface.get_params(platform, fingerprints, [], alpha_long=alpha_long, is_release=False, docs=False)
     CP_SP = CarInterface.get_params_sp(CP, platform, fingerprints, [], alpha_long=alpha_long, is_release_sp=False, docs=False)
-    CI = CarInterface(CP, CP_SP)
+    CP_IC = CarInterface.get_params_ic(CP, platform, fingerprints, [], alpha_long=alpha_long, is_release_sp=False, docs=False)
+    CI = CarInterface(CP, CP_SP, CP_IC)
     sunnypilot_interfaces.setup_interfaces(CI, params)
     pm = messaging.PubMaster(['can', 'carControl', 'carControlSP', 'onroadEvents'])
     card = Car(CI, CarInterface.RadarInterface(CI.CP, CI.CP_SP))

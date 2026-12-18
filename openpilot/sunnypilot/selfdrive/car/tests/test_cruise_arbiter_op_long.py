@@ -10,6 +10,7 @@ dismiss re-anchors v_cruise to the cap instead of leaving it to a dash reconcile
 import pytest
 
 from openpilot.cereal import custom
+from opendbc.car.structs import CarStateIC
 from opendbc.car.structs import car as car_struct
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
@@ -57,7 +58,7 @@ class TestOpLongNonPcmDismiss:
     for _ in range(n):
       CS = car_struct.CarState(cruiseState={"available": True})
       CS.buttonEvents = events or []
-      h.update_v_cruise(CS, enabled=enabled, is_metric=self.is_metric)
+      h.update_v_cruise(CS, CarStateIC(), enabled=enabled, is_metric=self.is_metric)
       events = None
 
   def press(self, h, button, hold_frames=2):
@@ -129,7 +130,7 @@ class TestOpLongNonPcmDismiss:
     assert h.cruise_arbiter.applicable and not h.cruise_arbiter.op_owns_setpoint
     h.cruise_arbiter.read_params(self.params)
     for enabled in (False, False, True, True, True):  # settle the engaged state
-      h.update_v_cruise(car_struct.CarState(cruiseState={"available": True, "speed": 45 * CV.MPH_TO_MS}),
+      h.update_v_cruise(car_struct.CarState(cruiseState={"available": True, "speed": 45 * CV.MPH_TO_MS}), CarStateIC(),
                         enabled=enabled, is_metric=False)
     arb = h.cruise_arbiter
     arb.state = SpeedLimitAssistState.active
@@ -138,7 +139,7 @@ class TestOpLongNonPcmDismiss:
 
     CS = car_struct.CarState(cruiseState={"available": True, "speed": 45 * CV.MPH_TO_MS})
     CS.buttonEvents = [car_struct.CarState.ButtonEvent(type=ButtonType.accelCruise, pressed=True)]
-    h.update_v_cruise(CS, enabled=True, is_metric=False)
+    h.update_v_cruise(CS, CarStateIC(), enabled=True, is_metric=False)
     assert arb.state == SpeedLimitAssistState.inactive
     assert arb.press_owned(ButtonType.accelCruise)
     assert not arb.adopted_this_frame

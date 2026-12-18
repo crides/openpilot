@@ -38,7 +38,8 @@ def mazda_angle_interface():
   fingerprint = {i: {} for i in range(8)}
   CP = CarInterface.get_params(CAR.MAZDA_CX5_2022, fingerprint, fw, False, False, False)
   CP_SP = CarInterface.get_params_sp(CP, CAR.MAZDA_CX5_2022, fingerprint, fw, False, False, False)
-  return CarInterface(CP, CP_SP)
+  CP_IC = CarInterface.get_params_ic(CP, CAR.MAZDA_CX5_2022, fingerprint, fw, False, False, False)
+  return CarInterface(CP, CP_SP, CP_IC)
 
 
 def car_state_sp():
