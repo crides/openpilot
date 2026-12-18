@@ -167,7 +167,6 @@ class SelfdriveD:
     self.personality_write_pending: int | None = None
     self.personality_generation = 0
     self.distance_button_pressed_frame: int | None = None
-    self.distance_button_long_press = False
     self.recalibrating_seen = False
     self.startup_cruise_checked = False
     self.dm_lockout_set = False
@@ -566,8 +565,8 @@ class SelfdriveD:
 
     self.personality = self.selfdrived_zp.update(CS, self.sm['carStateSP'], self.events, self.events_sp, self.icbm, self.personality)
 
-    # the distance button belongs to ic2's threaded machinery: personality cycling happens
-    # off the 100 Hz loop there, and the 1 s hold toggles Blendful
+    # a distance button release steps the personality through ic2's threaded writer, when
+    # selfdrived_zp (just run) says this release steps it: not after its Set Speed Assist long press
     self._update_distance_button(CS)
 
     self.icbm.run(CS, self.sm['carControl'], self.sm['longitudinalPlanSP'], self.is_metric)
@@ -721,7 +720,6 @@ class SelfdriveD:
   def _update_distance_button(self, CS):
     if not CS.canValid:
       self.distance_button_pressed_frame = None
-      self.distance_button_long_press = False
       return
 
     released = False
@@ -735,19 +733,13 @@ class SelfdriveD:
 
     if self.distance_button_pressed_frame is None:
       return
-    if not self.distance_button_long_press and (self.sm.frame - self.distance_button_pressed_frame) * DT_CTRL >= 1.0:
-      self.distance_button_long_press = True
-      if self.params.get("ModelRunnerTypeCache") == custom.ModelManagerSP.Runner.tinygrad:
-        enabled = not self.params.get_bool("Blendful")
-        self.params.put_bool("Blendful", enabled)
-        event = custom.OnroadEventSP.EventName.blendfulEnabled if enabled else custom.OnroadEventSP.EventName.blendfulDisabled
-        self.events_sp.add(event)
+    # the long press is zoompilot's (selfdrived_zp: Set Speed Assist); ic2's 1 s Blendful toggle is
+    # dropped so one hold does one thing. Blendful stays in the settings.
     if released:
-      if not self.distance_button_long_press and self.CP.openpilotLongitudinalControl:
+      if self.CP.openpilotLongitudinalControl and self.selfdrived_zp.gap_release_steps:
         self._change_personality()
         self.events.add(EventName.personalityChanged)
       self.distance_button_pressed_frame = None
-      self.distance_button_long_press = False
 
   def _change_personality(self) -> tuple[int, int]:
     with self.personality_lock:

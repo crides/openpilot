@@ -204,7 +204,7 @@ class Controls(ControlsExt):
       apply_correction = CC.latActive and self.enable_curvatured
       self.curvature_correction = self.curvatured.get_correction(self.desired_curvature, CS.vEgo) if apply_correction else 0.0
       self.LaC.set_curvature_correction(self.curvature_correction)
-      self.curvature_learning_valid = CC.latActive and not curvature_limited and not self.sm.valid['lateralManeuverPlan']
+      self.curvature_learning_valid = CC.latActive and not curvature_limited and not maneuver_active
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
 
     actuators.curvature = self.desired_curvature
