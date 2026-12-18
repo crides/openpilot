@@ -212,8 +212,8 @@ class NativeTinygradAdapter(BaseModelAdapter):
 
   def run(self):
     self.run_model(host=self.host, **self.input_queues, **self.frame_inputs, output_buffers=self.outputs)
-    for name, next_name in self.state_pairs.items():
-      self.input_queues[name], self.outputs[next_name] = self.outputs[next_name], self.input_queues[name]
+    # the state swap is commit_state()'s (infiniteCable2), which ModelState calls once per frame; sunnypilot's
+    # #2188 swaps here too, and both together cancel out
     return self.outputs['outputs']
 
 
