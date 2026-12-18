@@ -525,6 +525,8 @@ struct OnroadEventIC @0xcd96dafb67a082d0 {
     steerFaultWarning @0;
     dashcamModeRadDisEngOn @1;
     radarDisableFailed @2;
+    bigModelAvailable @3;  # jetlink: the big model is ready, re-engage to switch
+    bigModelLinkLost @4;  # jetlink: the link dropped or lagged while engaged, the small model drives on
   }
 }
 

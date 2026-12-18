@@ -25,11 +25,16 @@ from openpilot.common.linux import LinuxSystemStats
 from openpilot.system.loggerd.config import get_available_percent
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.system.statsd import statlog
+from openpilot.sunnypilot import jetlink_adapter
 from openpilot.system.hardware.power_monitoring import PowerMonitoring
 from openpilot.system.hardware.fan_controller import FanController
 from openpilot.system.hardware.chestnut.monitoring import chestnut_state_thread
 from openpilot.system.hardware.chestnut.status import ChestnutStatus
 from openpilot.common.version import terms_version, training_version, get_build_metadata, terms_version_sp
+
+# the longest a shutdown waits on a Jetlink device to power off: jetlink's own deadline (SHUTDOWN_TIMEOUT, 25 s)
+# and 5 s, written out so a jetlink regression never keeps a comma on to drain the car's battery
+JETLINK_SHUTDOWN_CAP_S = 30.
 
 ThermalStatus = log.DeviceState.ThermalStatus
 NetworkType = log.DeviceState.NetworkType
@@ -216,6 +221,7 @@ def hardware_thread(end_event, hw_queue) -> None:
   off_ts: float | None = None
   started_ts: float | None = None
   started_seen = False
+  shutdown_since: float | None = None
   startup_blocked_ts: float | None = None
   thermal_status = ThermalStatus.ok
 
@@ -372,6 +378,8 @@ def hardware_thread(end_event, hw_queue) -> None:
     startup_conditions["device_temp_engageable"] = thermal_status < ThermalStatus.overheated
 
     startup_conditions["not_flashing_chestnut"] = not chestnut.flashing
+    # no drive starts under a power-off that waits on the Jetlink device
+    startup_conditions["not_powering_off"] = shutdown_since is None
 
     # user-forced status
     offroad_mode = params.get_bool("OffroadMode")
@@ -447,8 +455,17 @@ def hardware_thread(end_event, hw_queue) -> None:
     statlog.sample("som_power_draw", som_power_draw)
     msg.deviceState.somPowerDrawW = som_power_draw
 
-    # Check if we need to shut down
-    if power_monitor.should_shutdown(onroad_conditions["ignition"], in_car, off_ts, started_seen):
+    # why a Jetlink the user turned on cannot run; None with it off
+    jetlink_reason = jetlink_adapter.reason()
+    set_offroad_alert_if_changed("Offroad_JetlinkUnavailable", jetlink_reason is not None, extra_text=jetlink_reason)
+
+    # Check if we need to shut down. A Jetlink device on its own supply outlives the comma, so it is asked to power
+    # off first (on DoShutdown only, never a reboot), for at most JETLINK_SHUTDOWN_CAP_S
+    should_shutdown = power_monitor.should_shutdown(onroad_conditions["ignition"], in_car, off_ts, started_seen)
+    if should_shutdown and shutdown_since is None:
+      shutdown_since = time.monotonic()
+    capped = shutdown_since is not None and time.monotonic() - shutdown_since > JETLINK_SHUTDOWN_CAP_S
+    if (jetlink_adapter.shutdown_step(shutdown_since is not None, f"offroad since {off_ts}") and shutdown_since is not None) or capped:
       cloudlog.warning(f"shutting device down, offroad since {off_ts}")
       params.put_bool("DoShutdown", True, block=True)
 

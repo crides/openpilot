@@ -50,4 +50,24 @@ EVENTS_IC: dict[int, dict[str, Alert | AlertCallbackType]] = {
       AlertStatus.userPrompt, AlertSize.mid,
       Priority.HIGH, VisualAlert.none, AudibleAlert.warningImmediateSystem, .1),
   },
+
+  # jetlink (from zoompilot): a big model ready while something is in control. It swaps in only when nothing is,
+  # so the next engagement after a full disengage drives it. Raised for 3 s (jetlink_events)
+  EventNameIC.bigModelAvailable: {
+    ET.PERMANENT: Alert(
+      "Big Model Ready",
+      "Re-engage to switch",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, .2),
+  },
+
+  # jetlink: the link lost or too slow while engaged. The small model drives on from a reset history and nothing
+  # disengages, so it says what happened rather than TAKE CONTROL. Raised for 5 s (jetlink_events)
+  EventNameIC.bigModelLinkLost: {
+    ET.WARNING: Alert(
+      "Big Model Lost",
+      "Using small model",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.steerRequired, AudibleAlert.warningSoft, .2),
+  },
 }
