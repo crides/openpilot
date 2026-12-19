@@ -47,12 +47,12 @@ def carry_over_picks(params, source_bundles: dict[str, list["custom.ModelManager
       changed = True
     elif match.ref not in _carry_over_queued and params.get("ModelManager_DownloadRef") is None:
       _carry_over_queued.add(match.ref)
-      params.put("ModelManager_DownloadRef", match.ref)
+      params.put("ModelManager_DownloadRef", match.ref, block=True)  # the next tick reads it back
       cloudlog.warning(f"Carrying the {source} pick {match.displayName} over to the new catalog (queued ref {match.ref})")
 
   if changed:
     if pending:
-      params.put(CARRY_OVER_KEY, pending)
+      params.put(CARRY_OVER_KEY, pending, block=True)
     else:
       params.remove(CARRY_OVER_KEY)
 
