@@ -285,10 +285,10 @@ class LongitudinalMpc:
     x_lead_traj = x_lead + np.cumsum(T_DIFFS * v_lead_traj)
     return np.column_stack((x_lead_traj, v_lead_traj))
 
-  def process_lead(self, model_lead, radar_lead):
+  def process_lead(self, model_lead, radar_lead, x_offset=0.0):
     v_ego = self.x0[1]
     if radar_lead is not None and radar_lead.present:
-      x_lead = radar_lead.dRel
+      x_lead = radar_lead.dRel + x_offset  # x_offset: StopGap's, the gap stopped at as the stopping distance
       v_lead = radar_lead.vLead
       a_lead = radar_lead.aLeadK
       a_lead_tau = radar_lead.aLeadTau
@@ -330,11 +330,11 @@ class LongitudinalMpc:
 
     return radar_xv
 
-  def update(self, modelV2, radarstate, personality=log.LongitudinalPersonality.standard):
+  def update(self, modelV2, radarstate, personality=log.LongitudinalPersonality.standard, lead_offsets=(0.0, 0.0)):
     t_follow = get_T_FOLLOW(personality)
 
-    lead_xv_0 = self.process_lead(modelV2.leadsV3[0] if modelV2 is not None else None, radarstate.leadOne)
-    lead_xv_1 = self.process_lead(modelV2.leadsV3[1] if modelV2 is not None else None, radarstate.leadTwo)
+    lead_xv_0 = self.process_lead(modelV2.leadsV3[0] if modelV2 is not None else None, radarstate.leadOne, lead_offsets[0])
+    lead_xv_1 = self.process_lead(modelV2.leadsV3[1] if modelV2 is not None else None, radarstate.leadTwo, lead_offsets[1])
 
     # To estimate a safe distance from a moving lead, we calculate how much stopping
     # distance that lead needs as a minimum. We can add that to the current distance
