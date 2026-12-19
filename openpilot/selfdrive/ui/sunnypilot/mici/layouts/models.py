@@ -19,6 +19,7 @@ from openpilot.selfdrive.ui.sunnypilot.model_info import (active_source, big_mod
 from openpilot.selfdrive.ui.sunnypilot.jetlink_ui import (big_model_note, big_model_task, cancel_target, link_toggle_meaningful,
                                                           make_link_toggle, standin_model)
 from openpilot.sunnypilot.jetlink_adapter import PANEL_MODES
+from openpilot.selfdrive.ui.sunnypilot.mici.widgets.param_option import BigParamOption
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import Widget
@@ -157,8 +158,15 @@ class ModelsLayoutMici(NavScroller):
                                            description=tr("Adds a gentle nudge toward lane center on top of the model's own steering, stronger when " +
                                                           "lane lines are clear. Yields around obstacles. Not available with the Default model."))
 
+    # CameraOffset in m, x100 in the picker (cm); modeld_v2 reads it, so custom models only, as on the comma 3X
+    self.camera_offset = BigParamOption(tr("camera offset"), "CameraOffset", min_value=-35, max_value=35, float_param=True,
+                                        label_callback=lambda v: f"{v / 100:.2f} m", picker_label_callback=lambda v: f"{v / 100:.2f}",
+                                        picker_unit="m",
+                                        description=tr("Shifts where the model thinks the camera sits.\n" +
+                                                       "Positive moves the car left, negative right. Custom models only."))
+
     self.main_items = [self.current_model_info, self.cancel_install_btn, self.select_model_btn, self.cancel_download_btn,
-                       self.refresh_btn, self.clear_cache_btn, self.link_toggle, self.blendful_toggle]
+                       self.refresh_btn, self.clear_cache_btn, self.link_toggle, self.blendful_toggle, self.camera_offset]
     self._scroller.add_widgets(self.main_items)
 
   @property
@@ -279,6 +287,7 @@ class ModelsLayoutMici(NavScroller):
     super().show_event()
     self.blendful_toggle.refresh()
     self.link_toggle.refresh()
+    self.camera_offset.refresh()
 
   def _update_state(self):
     super()._update_state()
