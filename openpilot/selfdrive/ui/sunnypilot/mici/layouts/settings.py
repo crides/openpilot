@@ -7,16 +7,29 @@ See the LICENSE.md file in the root directory for more details.
 from openpilot.selfdrive.ui.mici.layouts.settings import settings as OP
 from openpilot.selfdrive.ui.mici.layouts.settings.settings import SettingsBigButton
 from openpilot.selfdrive.ui.mici.layouts.settings.device.device_layout import DeviceLayoutMici
+from openpilot.selfdrive.ui.mici.layouts.settings.developer import DeveloperLayoutMici
+from openpilot.selfdrive.ui.mici.layouts.settings.software import SoftwareLayoutMici
 from openpilot.selfdrive.ui.mici.widgets.button import BigCircleButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, BigDialog
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.sunnylink import SunnylinkLayoutMici
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.models import ModelsLayoutMici
+from openpilot.selfdrive.ui.sunnypilot.mici.layouts.schema_panel import SchemaPageMici, context, extend_panel
+from openpilot.selfdrive.ui.sunnypilot.mici import settings_schema
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
 
 ICON_SIZE = 70
 BIG_ICON_SIZE = 110
+
+# sunnylink's pages with no comma 4 panel of their own: a settings entry each, after models
+NEW_PAGES = (
+  ('steering', "../../sunnypilot/selfdrive/assets/offroad/icon_lateral.png"),
+  ('cruise', "icons_mici/longitudinal/speed_dial.png"),
+  ('display', "../../sunnypilot/selfdrive/assets/offroad/icon_display.png"),
+  ('visuals', "../../sunnypilot/selfdrive/assets/offroad/icon_visuals.png"),
+)
+VEHICLE_ICON = "../../sunnypilot/selfdrive/assets/offroad/icon_vehicle.png"
 
 
 class SunnylinkBigButton(SettingsBigButton):
@@ -33,8 +46,15 @@ class SettingsLayoutSP(OP.SettingsLayout):
   def __init__(self):
     OP.SettingsLayout.__init__(self)
 
+    schema = settings_schema.load_schema()
+    pages = settings_schema.pages(schema)
+
+    # sunnylink's settings join the panel the comma 4 has for them (merged_pages); the device panel is ours already
     device_panel = DeviceLayoutMici()
-    self._scroller._items[3].set_click_callback(lambda: gui_app.push_widget(device_panel))
+    software_panel = SoftwareLayoutMici()
+    developer_panel = DeveloperLayoutMici()
+    for label, panel in (("device", device_panel), ("software", software_panel), ("developer", developer_panel)):
+      self._button(label).set_click_callback(lambda p=panel: gui_app.push_widget(p))
 
     self.icon_offroad_enable = gui_app.texture("../../sunnypilot/selfdrive/assets/icons_mici/always_offroad.png", BIG_ICON_SIZE,
                                                BIG_ICON_SIZE)
@@ -49,6 +69,25 @@ class SettingsLayoutSP(OP.SettingsLayout):
     models_panel = ModelsLayoutMici()
     models_btn = SettingsBigButton(tr("models"), "", gui_app.texture("../../sunnypilot/selfdrive/assets/offroad/icon_models.png", ICON_SIZE, ICON_SIZE))
     models_btn.set_click_callback(lambda: gui_app.push_widget(models_panel))
+
+    merged = {'device': device_panel, 'software': software_panel, 'developer': developer_panel, 'models': models_panel}
+    for page_id, panel_id in settings_schema.MERGED_PAGES.items():
+      if panel_id in merged and page_id in pages:
+        extend_panel(merged[panel_id], pages[page_id].entries)
+
+    page_btns = []
+    for page_id, icon in NEW_PAGES:
+      if page_id not in pages or not pages[page_id].entries:
+        continue
+      page_btns.append(self._page_button(page_id, SchemaPageMici(pages[page_id].entries), icon))
+
+    # the car's own settings, for a brand sunnylink has some for
+    ctx = context()
+    for brand, page in settings_schema.vehicle_pages(schema).items():
+      if page.entries:
+        btn = self._page_button("vehicle", SchemaPageMici(page.entries), VEHICLE_ICON)
+        btn.set_visible(lambda b=brand: ctx.caps().get('brand') == b)
+        page_btns.append(btn)
 
     # onroad: enable button sits at the front (left of toggles)
     self._enable_offroad_btn_onroad = BigCircleButton(self.icon_offroad_enable, red=True)
@@ -68,6 +107,8 @@ class SettingsLayoutSP(OP.SettingsLayout):
 
     items.insert(1, models_btn)
     items.insert(5, sunnylink_btn)
+    for i, btn in enumerate(page_btns):
+      items.insert(2 + i, btn)
 
     # front slots (only one ever visible at a time): exit-always-offroad, then enable-onroad
     items.insert(0, self._enable_offroad_btn_onroad)
@@ -78,6 +119,15 @@ class SettingsLayoutSP(OP.SettingsLayout):
     self._scroller._items.clear()
     for item in items:
       self._scroller.add_widget(item)
+
+  def _button(self, label: str) -> SettingsBigButton:
+    return next(item for item in self._scroller._items if isinstance(item, SettingsBigButton) and item.text == label)
+
+  @staticmethod
+  def _page_button(label: str, panel, icon: str) -> SettingsBigButton:
+    btn = SettingsBigButton(tr(label), "", gui_app.texture(icon, ICON_SIZE, ICON_SIZE))
+    btn.set_click_callback(lambda: gui_app.push_widget(panel))
+    return btn
 
   def _update_state(self):
     super()._update_state()
