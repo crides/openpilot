@@ -8,6 +8,7 @@ See the LICENSE.md file in the root directory for more details.
 from __future__ import annotations
 
 import base64
+import binascii
 import errno
 import gzip
 import json
@@ -244,7 +245,9 @@ def getParams(params_keys: list[str], compression: bool = False) -> str | dict[s
     raise
 
 
-@dispatcher.add_method(params_to_update=dict_of(PARAM_KEY, BASE64), compression=boolean)
+# values are checked one by one below: with BASE64 here, one value sunnylink sends unencoded (the map download's
+# OsmLocationTitle, "United States") failed the whole request, and none of the download's params were saved
+@dispatcher.add_method(params_to_update=dict_of(PARAM_KEY, lambda v: isinstance(v, str)), compression=boolean)
 def saveParams(params_to_update: dict[str, str], compression: bool = False) -> None:
   for key, value in params_to_update.items():
     # disallow modifications to blocked parameters
@@ -253,7 +256,14 @@ def saveParams(params_to_update: dict[str, str], compression: bool = False) -> N
       continue
 
     try:
-      save_param_from_base64_encoded_string(key, value, compression)
+      try:
+        save_param_from_base64_encoded_string(key, value, compression)
+      except (binascii.Error, UnicodeDecodeError):
+        # not base64: a plain string param sent as itself is kept as such, anything else is refused
+        if compression or params.get_type(key) != ParamKeyType.STRING:
+          raise
+        cloudlog.warning(f"sunnylinkd.saveParams.not_base64: '{key}' saved as sent")
+        params.put(key, value, block=True)
     except Exception as e:
       cloudlog.error(f"sunnylinkd.saveParams.exception {e}")
 
